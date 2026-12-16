@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Holly Jolly Havoc</title>
+  <meta name="description" content="A Christmas first-person wave survival shooter. Defend the village square from evil snowmen, gingerbread raiders, and worse.">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🎄</text></svg>">
+  <link rel="stylesheet" href="style.css">
+  <script type="importmap">
+  { "imports": { "three": "./vendor/three.module.js", "three/addons/": "./vendor/addons/" } }
+  </script>
+</head>
+<body>
+  <canvas id="game"></canvas>
+
+  <!-- ============ LOADING ============ -->
+  <div id="loading" class="screen">
+    <div class="load-box">
+      <h1 class="logo">Holly Jolly <span>Havoc</span></h1>
+      <div class="bar"><div id="load-fill"></div></div>
+      <p id="load-text">Warming up the cocoa…</p>
+    </div>
+  </div>
+
+  <!-- ============ MAIN MENU ============ -->
+  <div id="menu" class="screen hidden">
+    <div class="menu-col">
+      <h1 class="logo big">Holly Jolly <span>Havoc</span></h1>
+      <p class="tagline">The snowmen have turned. Hold the village square.</p>
+      <div class="diff-row" id="diff-row">
+        <button class="diff" data-diff="nice"><b>Nice</b><small>Gentle. Forgiving foes.</small></button>
+        <button class="diff selected" data-diff="naughty"><b>Naughty</b><small>The intended experience.</small></button>
+        <button class="diff" data-diff="krampus"><b>Krampus</b><small>Brutal. Bring friends (you can't).</small></button>
+      </div>
+      <button class="btn play" id="btn-play">▶ Play</button>
+      <div class="row">
+        <button class="btn" id="btn-howto">How to Play</button>
+        <button class="btn" id="btn-settings">Settings</button>
+      </div>
+      <div class="best" id="best"></div>
+    </div>
+  </div>
+
+  <!-- ============ HOW TO PLAY ============ -->
+  <div id="howto" class="screen dim hidden">
+    <div class="panel wide">
+      <h2>How to Play</h2>
+      <div class="cols">
+        <div>
+          <h3>Controls</h3>
+          <table class="keys">
+            <tr><td><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></td><td>Move</td></tr>
+            <tr><td><kbd>Mouse</kbd></td><td>Look</td></tr>
+            <tr><td><kbd>LMB</kbd></td><td>Shoot</td></tr>
+            <tr><td><kbd>RMB</kbd></td><td>Aim down sights / scope</td></tr>
+            <tr><td><kbd>Space</kbd></td><td>Jump</td></tr>
+            <tr><td><kbd>Shift</kbd></td><td>Sprint</td></tr>
+            <tr><td><kbd>Q</kbd></td><td>Sleigh dash</td></tr>
+            <tr><td><kbd>R</kbd></td><td>Reload</td></tr>
+            <tr><td><kbd>1</kbd>–<kbd>5</kbd> / <kbd>Wheel</kbd></td><td>Switch weapon</td></tr>
+            <tr><td><kbd>V</kbd> / <kbd>F</kbd></td><td>Candy cane bash</td></tr>
+            <tr><td><kbd>G</kbd></td><td>Throw bauble bomb</td></tr>
+            <tr><td><kbd>B</kbd></td><td>Workshop (between waves)</td></tr>
+            <tr><td><kbd>N</kbd></td><td>Start next wave now</td></tr>
+            <tr><td><kbd>Esc</kbd></td><td>Pause</td></tr>
+          </table>
+        </div>
+        <div>
+          <h3>Survive</h3>
+          <ul class="tips">
+            <li>Enemies pour in through the <b>eight enchanted gates</b>. Only they can pass.</li>
+            <li>Kills earn <b>🍪 cookies</b>. Quick kills build a <b>combo</b> that multiplies them.</li>
+            <li>Between waves, press <b>B</b> to open the <b>Workshop</b>: new weapons, ammo, upgrades.</li>
+            <li><b>Headshots</b> deal extra damage. Golden <b>elite</b> foes always drop a power-up.</li>
+            <li>The <b>frozen pond</b> is slippery. Rocket-jumping with the Roman Candle works.</li>
+            <li>Every fifth wave brings a <b>boss</b>. Jump to dodge a ground slam.</li>
+          </ul>
+          <h3>Power-ups</h3>
+          <ul class="tips">
+            <li>🍬 <b>Sugar Rush</b>: speed and fire rate</li>
+            <li>📜 <b>Naughty List</b>: double damage</li>
+            <li>🍪 <b>Cookie Jar</b>: double cookies</li>
+            <li>❄️ <b>Deep Freeze</b>: freezes every enemy</li>
+          </ul>
+        </div>
+      </div>
+      <button class="btn" data-close="howto">Back</button>
+    </div>
+  </div>
+
+  <!-- ============ SETTINGS ============ -->
+  <div id="settings" class="screen dim hidden">
+    <div class="panel">
+      <h2>Settings</h2>
+      <div class="set"><label>Mouse sensitivity <span id="v-sens"></span></label><input type="range" id="s-sens" min="0.2" max="3" step="0.05"></div>
+      <div class="set"><label>Field of view <span id="v-fov"></span></label><input type="range" id="s-fov" min="60" max="110" step="1"></div>
+      <div class="set"><label>Master volume <span id="v-vol"></span></label><input type="range" id="s-vol" min="0" max="1" step="0.05"></div>
+      <div class="set"><label>Music volume <span id="v-music"></span></label><input type="range" id="s-music" min="0" max="1" step="0.05"></div>
+      <div class="set"><label>Effects volume <span id="v-sfx"></span></label><input type="range" id="s-sfx" min="0" max="1" step="0.05"></div>
+      <div class="set"><label>Graphics quality</label>
+        <select id="s-quality"><option value="0">Low (fastest)</option><option value="1">Medium</option><option value="2">High (glow + soft shadows)</option></select>
+      </div>
+      <div class="set check"><label><input type="checkbox" id="s-invert"> Invert mouse Y</label></div>
+      <div class="set check"><label><input type="checkbox" id="s-fps"> Show FPS counter</label></div>
+      <p class="note">Graphics quality changes apply when the next game starts.</p>
+      <button class="btn" data-close="settings">Done</button>
+    </div>
+  </div>
+
+  <!-- ============ HUD ============ -->
+  <div id="hud" class="hidden">
+    <div id="dmg-layer"></div>
+    <div id="frost"></div>
+    <div id="hurt"></div>
+    <div id="pickup-flash"></div>
+    <div id="splats"></div>
+    <div id="scope" class="hidden"><div class="scope-ring"></div></div>
+    <div id="dir-layer"></div>
+
+    <div id="crosshair"><i class="t"></i><i class="b"></i><i class="l"></i><i class="r"></i><i class="dot"></i></div>
+    <div id="hitmarker"><i></i><i></i><i></i><i></i></div>
+
+    <div id="top-left">
+      <div class="score"><span id="h-score">0</span><small>score</small></div>
+      <div class="cookies">🍪 <span id="h-cookies">0</span></div>
+      <div id="combo" class="combo hidden"><span id="h-combo">x2</span><div class="combo-bar"><div id="h-combo-fill"></div></div></div>
+    </div>
+
+    <div id="top-center">
+      <div class="wave">WAVE <b id="h-wave">1</b></div>
+      <div class="left" id="h-left"></div>
+      <div id="boss" class="hidden"><div class="boss-name" id="boss-name"></div><div class="boss-bar"><div id="boss-fill"></div></div></div>
+    </div>
+
+    <div id="top-right">
+      <canvas id="minimap" width="180" height="180"></canvas>
+      <div id="killfeed"></div>
+    </div>
+
+    <div id="bottom-left">
+      <div id="powers"></div>
+      <div class="bars">
+        <div class="hpbar armor"><div id="h-armor-fill"></div><span id="h-armor">0</span><em>🧶</em></div>
+        <div class="hpbar"><div id="h-hp-fill"></div><span id="h-hp">100</span><em>❤</em></div>
+      </div>
+      <div class="abilities">
+        <div class="ab" id="ab-dash"><b>Q</b><span>Dash</span><div class="cd" id="ab-dash-cd"></div></div>
+        <div class="ab" id="ab-gren"><b>G</b><span>Bauble <i id="h-gren">2</i></span></div>
+      </div>
+    </div>
+
+    <div id="bottom-right">
+      <div id="slots"></div>
+      <div class="wname" id="h-wname">Peppermint Pistol</div>
+      <div class="ammo"><span id="h-mag">12</span><small id="h-res">/ ∞</small></div>
+      <div class="reload-hint hidden" id="h-reload">Press R to reload</div>
+    </div>
+
+    <div id="banner"><div id="banner-title"></div><div id="banner-sub"></div></div>
+    <div id="toasts"></div>
+    <div id="intermission" class="hidden">
+      <div class="inter-title">Wave <span id="i-wave">1</span> incoming in <b id="i-time">20</b></div>
+      <div class="inter-keys"><kbd>B</kbd> Workshop &nbsp; <kbd>N</kbd> Start now</div>
+    </div>
+    <div id="fps" class="hidden"></div>
+  </div>
+
+  <!-- ============ CLICK-TO-PLAY / PAUSE ============ -->
+  <div id="pause" class="screen dim hidden">
+    <div class="panel">
+      <h2 id="pause-title">Paused</h2>
+      <p id="pause-sub">Click Resume to grab the mouse again.</p>
+      <button class="btn play" id="btn-resume">Resume</button>
+      <div class="row">
+        <button class="btn" id="btn-pause-settings">Settings</button>
+        <button class="btn" id="btn-pause-howto">Controls</button>
+        <button class="btn danger" id="btn-quit">Quit to Menu</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============ WORKSHOP (SHOP) ============ -->
+  <div id="shop" class="screen dim hidden">
+    <div class="shop-box">
+      <div class="shop-head">
+        <h2>🎅 Santa's Workshop</h2>
+        <div class="wallet">🍪 <b id="shop-cookies">0</b></div>
+      </div>
+      <div class="shop-tabs">
+        <button class="tab active" data-tab="weapons">Weapons</button>
+        <button class="tab" data-tab="supplies">Supplies</button>
+        <button class="tab" data-tab="upgrades">Upgrades</button>
+      </div>
+      <div class="shop-grid" id="shop-grid"></div>
+      <div class="shop-foot">
+        <span class="muted">The countdown is paused while the workshop is open.</span>
+        <button class="btn" id="shop-close">Back to battle <kbd>B</kbd></button>
+        <button class="btn play" id="shop-go">Start wave now <kbd>N</kbd></button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============ GAME OVER ============ -->
+  <div id="gameover" class="screen dim hidden">
+    <div class="panel wide">
+      <h2 class="go-title">You've been put on the naughty list</h2>
+      <p class="go-sub" id="go-sub"></p>
+      <div class="stats" id="go-stats"></div>
+      <div class="newbest hidden" id="go-best">★ New personal best! ★</div>
+      <div class="row">
+        <button class="btn play" id="btn-again">Play Again</button>
+        <button class="btn" id="btn-menu">Main Menu</button>
+      </div>
+    </div>
+  </div>
+
+  <noscript><p style="color:#fff;padding:2em">Holly Jolly Havoc needs JavaScript and WebGL.</p></noscript>
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>

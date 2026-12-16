@@ -1,0 +1,118 @@
+// Drops: cocoa (health), candy ammo, sweater armour, bauble grenades and power-up ornaments.
+import * as THREE from 'three';
+import { TX } from './textures.js';
+import { mat, glowMat, makePresent } from './materials.js';
+import { audio } from './audio.js';
+
+export const POWERS = {
+  sugar: { name: 'Sugar Rush', desc: 'Faster moves, faster shots', color: 0xff60c0, time: 12, icon: '🍬' },
+  naughty: { name: 'Naughty List', desc: 'Double damage', color: 0xff3030, time: 12, icon: '📜' },
+  cookies: { name: 'Cookie Jar', desc: 'Double cookies', color: 0xffc040, time: 15, icon: '🍪' },
+  freeze: { name: 'Deep Freeze', desc: 'Every foe frozen solid', color: 0x40c0ff, time: 0, icon: '❄️' },
+};
+
+function model(kind, power) {
+  const g = new THREE.Group();
+  if (kind === 'health') {
+    const mug = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.16, 0.34, 16), mat(null, { color: 0xc0182a, roughness: 0.3 }));
+    const cocoa = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.02, 16), mat(null, { color: 0x5a2e14 }));
+    cocoa.position.y = 0.15;
+    const handle = new THREE.Mesh(new THREE.TorusGeometry(0.09, 0.025, 6, 12), mat(null, { color: 0xc0182a }));
+    handle.position.x = 0.19; handle.rotation.y = 0;
+    for (let i = 0; i < 3; i++) { const m = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.06, 0.06), mat(null, { color: 0xffffff })); m.position.set((i - 1) * 0.07, 0.18, (i % 2) * 0.05); m.rotation.y = i; g.add(m); }
+    const band = new THREE.Mesh(new THREE.CylinderGeometry(0.182, 0.17, 0.05, 16), mat(null, { color: 0xffffff }));
+    g.add(mug, cocoa, handle, band);
+  } else if (kind === 'ammo') {
+    const p = makePresent(0.4, 0.3, 0.4, 3);
+    p.position.y = -0.15;
+    g.add(p);
+    for (const s of [-1, 1]) {
+      const c = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.5, 8), mat('candy'));
+      c.position.set(s * 0.12, 0.2, 0); c.rotation.z = s * 0.3;
+      g.add(c);
+    }
+  } else if (kind === 'armor') {
+    const s = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.42, 0.14), mat('knit'));
+    for (const x of [-1, 1]) { const a = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.3, 0.13), mat('knit')); a.position.set(x * 0.3, 0.02, 0); a.rotation.z = x * 0.5; g.add(a); }
+    g.add(s);
+  } else if (kind === 'grenade') {
+    const b = new THREE.Mesh(new THREE.SphereGeometry(0.2, 14, 10), mat(null, { color: 0x20a050, roughness: 0.15, metalness: 0.6 }));
+    const c = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.08, 8), mat('gold', { metalness: 0.8 }));
+    c.position.y = 0.21;
+    g.add(b, c);
+  } else {
+    const P = POWERS[power];
+    const orb = new THREE.Mesh(new THREE.IcosahedronGeometry(0.28, 1), new THREE.MeshStandardMaterial({ color: P.color, emissive: P.color, emissiveIntensity: 0.9, roughness: 0.15, metalness: 0.4 }));
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.42, 0.03, 6, 24), glowMat(P.color));
+    ring.rotation.x = Math.PI / 2;
+    g.add(orb, ring);
+    g.userData.ring = ring;
+  }
+  const glowColor = kind === 'health' ? 0xff6070 : kind === 'ammo' ? 0xffd060 : kind === 'armor' ? 0x60ff90 : kind === 'grenade' ? 0x60ff90 : POWERS[power].color;
+  const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: TX.glow, color: glowColor, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0.6 }));
+  glow.scale.setScalar(kind === 'power' ? 1.8 : 1.1);
+  g.add(glow);
+  g.userData.glow = glow;
+  g.traverse((o) => { if (o.isMesh) o.castShadow = true; });
+  return g;
+}
+
+export class Pickups {
+  constructor(game) { this.game = game; this.list = []; }
+  spawn(kind, pos, power = null) {
+    if (kind === 'power' && !power) { const k = Object.keys(POWERS); power = k[(Math.random() * k.length) | 0]; }
+    const m = model(kind, power);
+    m.position.copy(pos); m.position.y = 0.6;
+    this.game.scene.add(m);
+    const vel = new THREE.Vector3((Math.random() - 0.5) * 3, 4, (Math.random() - 0.5) * 3);
+    this.list.push({ kind, power, m, pos: m.position, vel, life: 25, t: Math.random() * 6, bounce: true });
+  }
+  update(dt) {
+    const g = this.game, P = g.player;
+    const magnet = 3.2 + g.up.magnet * 2;
+    for (let i = this.list.length - 1; i >= 0; i--) {
+      const p = this.list[i];
+      p.life -= dt; p.t += dt;
+      if (p.bounce) {
+        p.vel.y -= 16 * dt;
+        p.pos.addScaledVector(p.vel, dt);
+        if (p.pos.y < 0.6) { p.pos.y = 0.6; p.vel.set(0, 0, 0); p.bounce = false; }
+      } else p.pos.y = 0.6 + Math.sin(p.t * 3) * 0.12;
+      p.m.rotation.y += dt * 2;
+      if (p.m.userData.ring) p.m.userData.ring.rotation.z += dt * 4;
+      p.m.visible = p.life > 5 || Math.sin(p.t * 20) > 0;
+      const dx = P.pos.x - p.pos.x, dz = P.pos.z - p.pos.z, dy = P.pos.y + 0.8 - p.pos.y;
+      const d = Math.hypot(dx, dz, dy);
+      if (d < magnet && !p.bounce && this.wants(p)) {
+        const k = Math.min(1, dt * (8 / Math.max(0.5, d)));
+        p.pos.x += dx * k; p.pos.z += dz * k;
+      }
+      if (d < 1.2 && this.wants(p)) { this.collect(p); this.remove(i); continue; }
+      if (p.life <= 0) this.remove(i);
+    }
+  }
+  wants(p) {
+    const P = this.game.player, A = this.game.arsenal;
+    if (p.kind === 'health') return P.hp < P.maxHp;
+    if (p.kind === 'armor') return P.armor < P.maxArmor;
+    if (p.kind === 'grenade') return A.grenades < A.maxGrenades;
+    if (p.kind === 'ammo') return [...A.owned].some((id) => A.ammo[id].reserve !== Infinity && A.ammo[id].reserve < A.maxReserve(id));
+    return true;
+  }
+  remove(i) {
+    const p = this.list[i];
+    this.game.scene.remove(p.m);
+    p.m.traverse((o) => { o.geometry?.dispose(); if (o.isSprite) o.material.dispose(); });
+    this.list.splice(i, 1);
+  }
+  collect(p) {
+    const g = this.game, P = g.player, A = g.arsenal;
+    if (p.kind === 'health') { P.heal(30); audio.play('health'); g.hud.toast('+30 Health', 'health'); g.hud.pickupFlash('#ff5a6a'); }
+    else if (p.kind === 'ammo') { A.refillAll(0.35); audio.play('pickup'); g.hud.toast('Ammo', 'ammo'); g.hud.pickupFlash('#ffd060'); }
+    else if (p.kind === 'armor') { P.armor = Math.min(P.maxArmor, P.armor + 25); audio.play('pickup'); g.hud.toast('+25 Armour', 'armor'); g.hud.pickupFlash('#60ff90'); }
+    else if (p.kind === 'grenade') { A.grenades = Math.min(A.maxGrenades, A.grenades + 1); audio.play('pickup'); g.hud.toast('+1 Bauble Bomb', 'armor'); }
+    else g.activatePower(p.power);
+    g.fx.sparkle(p.pos, 0xffffff, 10, 3, 0.3);
+  }
+  clear() { for (let i = this.list.length - 1; i >= 0; i--) this.remove(i); }
+}

@@ -1,0 +1,504 @@
+// Player arsenal: definitions, first-person viewmodels and firing logic.
+import * as THREE from 'three';
+import { TX } from './textures.js';
+import { mat, glowMat } from './materials.js';
+import { rayWorld, raySphere } from './collide.js';
+import { audio } from './audio.js';
+import { SHAPE } from './effects.js';
+
+export const WEAPONS = {
+  pistol: { id: 'pistol', name: 'Peppermint Pistol', slot: 1, dmg: 26, rpm: 360, auto: false, mag: 12, reserve: Infinity, reload: 1.1, spread: 0.008, adsSpread: 0.0015, moveSpread: 0.02, bloom: 0.012, recoil: 0.018, kick: 0.05, headMul: 2.2, falloff: [30, 60, 0.6], sound: 'pistol', tracer: 0xffe0e0, adsFov: 0.82, flash: 0xffd0a0, price: 0, desc: 'Reliable peppermint sidearm. Never runs dry.' },
+  flurry: { id: 'flurry', name: 'Flurry SMG', slot: 2, dmg: 14, rpm: 800, auto: true, mag: 40, reserve: 200, maxReserve: 320, reload: 1.6, spread: 0.028, adsSpread: 0.01, moveSpread: 0.025, bloom: 0.004, recoil: 0.009, kick: 0.02, headMul: 1.8, falloff: [18, 40, 0.5], chill: 1.0, sound: 'smg', tracer: 0xdff4ff, adsFov: 0.8, flash: 0xc8f0ff, price: 650, desc: 'Hoses down packed snowballs. Hits chill enemies, slowing them.' },
+  bauble: { id: 'bauble', name: 'Bauble Blaster', slot: 3, dmg: 13, pellets: 10, rpm: 82, auto: true, mag: 6, reserve: 30, maxReserve: 54, reload: 0.48, shellReload: true, spread: 0.075, adsSpread: 0.055, moveSpread: 0.02, bloom: 0, recoil: 0.07, kick: 0.16, headMul: 1.5, falloff: [8, 26, 0.2], knock: 3.2, sound: 'shotgun', tracer: 0xffd070, adsFov: 0.88, flash: 0xffc060, price: 1200, desc: 'Ten glittering pellets per blast. Knocks foes back.' },
+  candle: { id: 'candle', name: 'Roman Candle', slot: 4, dmg: 160, splash: 4.8, projectile: 'rocket', speed: 38, rpm: 75, auto: false, mag: 4, reserve: 12, maxReserve: 24, reload: 2.1, spread: 0, adsSpread: 0, moveSpread: 0, bloom: 0, recoil: 0.06, kick: 0.2, headMul: 1, sound: 'launcher', adsFov: 0.85, flash: 0xffa040, price: 2200, desc: 'Festive fireworks with a big confetti boom. Rocket-jump with care.' },
+  icicle: { id: 'icicle', name: 'Icicle Lance', slot: 5, dmg: 190, pierce: true, rpm: 55, auto: false, mag: 5, reserve: 15, maxReserve: 30, reload: 2.3, spread: 0.0, adsSpread: 0, moveSpread: 0.035, bloom: 0, recoil: 0.09, kick: 0.22, headMul: 2.5, sound: 'rail', tracer: 0x80e8ff, adsFov: 0.32, scope: true, flash: 0x90f0ff, price: 3000, desc: 'Piercing beam of pure frost. Scope in with right-click.' },
+};
+export const WEAPON_ORDER = ['pistol', 'flurry', 'bauble', 'candle', 'icicle'];
+
+// ------------------------------------------------------------------ viewmodels (forward is -z)
+const Mk = (parent, geo, material, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0) => {
+  const m = new THREE.Mesh(geo, material);
+  m.position.set(x, y, z); m.rotation.set(rx, ry, rz);
+  parent.add(m);
+  return m;
+};
+const knit = () => mat('knit', { roughness: 1 });
+function mittens(g, right, left) {
+  const k = knit();
+  const r = Mk(g, new THREE.SphereGeometry(0.05, 12, 10), k, ...right);
+  r.scale.set(1.1, 1.3, 1.2);
+  const cuff = Mk(g, new THREE.CylinderGeometry(0.048, 0.05, 0.06, 12), mat('felt', { color: 0xffffff }), right[0], right[1] - 0.06, right[2] + 0.04, 0.6);
+  void cuff;
+  if (left) { const l = Mk(g, new THREE.SphereGeometry(0.05, 12, 10), k, ...left); l.scale.set(1.2, 1.1, 1.3); }
+}
+
+function vmPistol() {
+  const g = new THREE.Group();
+  const candy = mat('candy', { roughness: 0.3 });
+  const red = mat(null, { color: 0xc0182a, roughness: 0.35 });
+  const gold = mat('gold', { metalness: 0.85, roughness: 0.25 });
+  Mk(g, new THREE.BoxGeometry(0.055, 0.065, 0.3), candy, 0, 0.055, -0.12);
+  Mk(g, new THREE.CylinderGeometry(0.017, 0.017, 0.05, 10), gold, 0, 0.055, -0.29, Math.PI / 2);
+  Mk(g, new THREE.BoxGeometry(0.05, 0.15, 0.075), red, 0, -0.035, 0.0, 0.25);
+  Mk(g, new THREE.CylinderGeometry(0.042, 0.042, 0.012, 20), candy, 0.031, 0.04, -0.05, 0, 0, Math.PI / 2);
+  Mk(g, new THREE.TorusGeometry(0.03, 0.006, 6, 12, Math.PI), gold, 0, 0.0, -0.06, 0, Math.PI / 2, Math.PI);
+  Mk(g, new THREE.BoxGeometry(0.012, 0.02, 0.012), gold, 0, 0.097, -0.25);
+  Mk(g, new THREE.BoxGeometry(0.03, 0.018, 0.012), gold, 0, 0.097, -0.01);
+  mittens(g, [0, -0.04, 0.035], [-0.035, -0.06, 0.0]);
+  return { g, muzzle: new THREE.Vector3(0, 0.055, -0.33), sightY: 0.097, hip: [0.2, -0.2, -0.42], ads: -0.34 };
+}
+function vmFlurry() {
+  const g = new THREE.Group();
+  const ice = mat('metal', { color: 0xcfeeff, metalness: 0.4, roughness: 0.35 });
+  const dark = mat('metal', { color: 0x3a4a5c, metalness: 0.7, roughness: 0.35 });
+  const snow = mat('snow', { roughness: 0.8 });
+  Mk(g, new THREE.BoxGeometry(0.075, 0.09, 0.4), ice, 0, 0.05, -0.12);
+  Mk(g, new THREE.CylinderGeometry(0.022, 0.026, 0.2, 10), dark, 0, 0.05, -0.41, Math.PI / 2);
+  Mk(g, new THREE.TorusGeometry(0.028, 0.008, 6, 12), dark, 0, 0.05, -0.5);
+  const drum = Mk(g, new THREE.CylinderGeometry(0.085, 0.085, 0.07, 18, 1, true), new THREE.MeshStandardMaterial({ color: 0xaaddff, transparent: true, opacity: 0.35, roughness: 0.05 }), 0, -0.04, -0.1, 0, 0, Math.PI / 2);
+  void drum;
+  for (let i = 0; i < 6; i++) { const a = (i / 6) * Math.PI * 2; Mk(g, new THREE.SphereGeometry(0.026, 8, 6), snow, 0, -0.04 + Math.sin(a) * 0.05, -0.1 + Math.cos(a) * 0.05); }
+  Mk(g, new THREE.BoxGeometry(0.05, 0.13, 0.06), dark, 0, -0.03, 0.03, 0.2);
+  Mk(g, new THREE.BoxGeometry(0.05, 0.06, 0.16), dark, 0, 0.04, 0.15);
+  Mk(g, new THREE.TorusGeometry(0.022, 0.005, 6, 14), dark, 0, 0.12, -0.08);
+  Mk(g, new THREE.BoxGeometry(0.006, 0.03, 0.006), dark, 0, 0.11, -0.3);
+  mittens(g, [0, -0.04, 0.06], [-0.01, -0.0, -0.3]);
+  return { g, muzzle: new THREE.Vector3(0, 0.05, -0.52), sightY: 0.12, hip: [0.21, -0.21, -0.42], ads: -0.3 };
+}
+function vmBauble() {
+  const g = new THREE.Group();
+  const gold = mat('gold', { metalness: 0.85, roughness: 0.25 });
+  const wood = mat('planks', { color: 0xb07040, roughness: 0.6 });
+  for (const s of [-1, 1]) {
+    Mk(g, new THREE.CylinderGeometry(0.024, 0.024, 0.55, 12), gold, s * 0.026, 0.06, -0.3, Math.PI / 2);
+    Mk(g, new THREE.TorusGeometry(0.026, 0.007, 6, 12), mat(null, { color: 0xc0182a }), s * 0.026, 0.06, -0.575);
+  }
+  Mk(g, new THREE.BoxGeometry(0.09, 0.08, 0.16), mat('metal', { color: 0x555560, metalness: 0.7, roughness: 0.4 }), 0, 0.045, -0.0);
+  const pump = Mk(g, new THREE.BoxGeometry(0.08, 0.05, 0.16), wood, 0, 0.01, -0.28);
+  Mk(g, new THREE.BoxGeometry(0.06, 0.1, 0.3), wood, 0, -0.01, 0.2, 0.15);
+  Mk(g, new THREE.SphereGeometry(0.012, 6, 4), gold, 0, 0.09, -0.56);
+  mittens(g, [0, -0.04, 0.06], [-0.0, -0.025, -0.28]);
+  return { g, muzzle: new THREE.Vector3(0, 0.06, -0.6), sightY: 0.09, hip: [0.21, -0.22, -0.4], ads: -0.32, pump };
+}
+function vmCandle() {
+  const g = new THREE.Group();
+  const tube = mat('wrap_red', { roughness: 0.45 });
+  const gold = mat('gold', { metalness: 0.85, roughness: 0.25 });
+  Mk(g, new THREE.CylinderGeometry(0.07, 0.07, 0.7, 18), tube, 0, 0.07, -0.2, Math.PI / 2);
+  for (const z of [-0.52, -0.2, 0.12]) Mk(g, new THREE.TorusGeometry(0.072, 0.012, 6, 18), gold, 0, 0.07, z);
+  const tip = Mk(g, new THREE.ConeGeometry(0.05, 0.12, 12), gold, 0, 0.07, -0.58, -Math.PI / 2);
+  Mk(g, new THREE.BoxGeometry(0.045, 0.13, 0.06), mat(null, { color: 0x2a2a2a }), 0, -0.04, -0.05, 0.2);
+  Mk(g, new THREE.BoxGeometry(0.04, 0.1, 0.05), mat(null, { color: 0x2a2a2a }), 0, -0.02, -0.33, 0.1);
+  Mk(g, new THREE.BoxGeometry(0.008, 0.05, 0.008), gold, -0.03, 0.155, -0.42);
+  Mk(g, new THREE.TorusGeometry(0.02, 0.004, 6, 12), gold, -0.03, 0.165, -0.1);
+  mittens(g, [0, -0.06, -0.03], [0.0, -0.04, -0.33]);
+  return { g, muzzle: new THREE.Vector3(0, 0.07, -0.6), sightY: 0.165, sightX: -0.03, hip: [0.22, -0.22, -0.38], ads: -0.3, tip };
+}
+function vmIcicle() {
+  const g = new THREE.Group();
+  const ice = new THREE.MeshStandardMaterial({ map: TX.ice, color: 0xcff4ff, roughness: 0.05, metalness: 0.1, transparent: true, opacity: 0.8 });
+  const core = glowMat(0x60e0ff);
+  const dark = mat('metal', { color: 0x2a3a4e, metalness: 0.8, roughness: 0.3 });
+  const crystal = Mk(g, new THREE.CylinderGeometry(0.018, 0.05, 0.75, 6), ice, 0, 0.06, -0.38, -Math.PI / 2);
+  void crystal;
+  Mk(g, new THREE.CylinderGeometry(0.012, 0.012, 0.7, 6), core, 0, 0.06, -0.36, Math.PI / 2);
+  Mk(g, new THREE.BoxGeometry(0.08, 0.1, 0.25), dark, 0, 0.04, 0.0);
+  Mk(g, new THREE.BoxGeometry(0.05, 0.13, 0.06), dark, 0, -0.04, 0.06, 0.2);
+  Mk(g, new THREE.BoxGeometry(0.05, 0.08, 0.2), knit(), 0, 0.03, 0.22);
+  Mk(g, new THREE.CylinderGeometry(0.025, 0.025, 0.22, 12), dark, 0, 0.13, -0.04, Math.PI / 2);
+  Mk(g, new THREE.CylinderGeometry(0.03, 0.025, 0.03, 12), dark, 0, 0.13, -0.16, Math.PI / 2);
+  for (let i = 0; i < 3; i++) Mk(g, new THREE.ConeGeometry(0.015, 0.08, 5), ice, Math.cos(i * 2.1) * 0.04, 0.06 + Math.sin(i * 2.1) * 0.04, -0.2, -Math.PI / 2 + 0.3, 0, 0);
+  mittens(g, [0, -0.04, 0.09], [-0.0, 0.0, -0.22]);
+  return { g, muzzle: new THREE.Vector3(0, 0.06, -0.76), sightY: 0.13, hip: [0.2, -0.21, -0.4], ads: -0.25, core };
+}
+function vmCane() {
+  const g = new THREE.Group();
+  const candy = mat('candy', { roughness: 0.3 });
+  Mk(g, new THREE.CylinderGeometry(0.03, 0.03, 0.7, 12), candy, 0, 0.35, 0);
+  Mk(g, new THREE.TorusGeometry(0.1, 0.03, 10, 16, Math.PI), candy, -0.1, 0.7, 0);
+  mittens(g, [0, 0.02, 0.0]);
+  return g;
+}
+const BUILDERS = { pistol: vmPistol, flurry: vmFlurry, bauble: vmBauble, candle: vmCandle, icicle: vmIcicle };
+
+// ------------------------------------------------------------------ arsenal
+const _f = new THREE.Vector3(), _r = new THREE.Vector3(), _u = new THREE.Vector3(), _o = new THREE.Vector3(), _d = new THREE.Vector3(), _c = new THREE.Vector3();
+
+export class Arsenal {
+  constructor(game) {
+    this.game = game;
+    this.root = new THREE.Group(); // swayed + bobbed container in viewmodel camera space
+    game.vmCamera.add(this.root);
+    this.models = {};
+    for (const id of WEAPON_ORDER) {
+      const vm = BUILDERS[id]();
+      vm.g.visible = false;
+      vm.g.traverse((o) => { if (o.isMesh) { o.castShadow = false; o.frustumCulled = false; } });
+      this.root.add(vm.g);
+      const flash = new THREE.Sprite(new THREE.SpriteMaterial({ map: TX.muzzle, color: WEAPONS[id].flash, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false }));
+      flash.position.copy(vm.muzzle);
+      flash.scale.setScalar(0.18);
+      flash.visible = false;
+      vm.g.add(flash);
+      vm.flash = flash;
+      this.models[id] = vm;
+    }
+    this.cane = vmCane();
+    this.cane.visible = false;
+    this.root.add(this.cane);
+    this.vmLight = new THREE.PointLight(0xffc080, 0, 3, 2);
+    this.vmLight.position.set(0.1, 0, -0.6);
+    game.vmCamera.add(this.vmLight);
+    this.reset();
+  }
+
+  reset() {
+    this.owned = new Set(['pistol']);
+    this.ammo = {};
+    for (const id of WEAPON_ORDER) this.ammo[id] = { mag: WEAPONS[id].mag, reserve: WEAPONS[id].reserve };
+    this.cur = 'pistol'; this.pending = null;
+    this.fireCd = 0; this.reloadT = 0; this.reloading = false; this.switchT = 0; this.meleeT = 0; this.meleeCd = 0; this.grenT = 0;
+    this.ads = 0; this.bloom = 0; this.recoil = 0; this.recoilYaw = 0; this.kick = 0; this.flashT = 0; this.buffer = 0;
+    this.grenades = 2; this.maxGrenades = 4;
+    this.sway = new THREE.Vector2(); this.swayV = new THREE.Vector2();
+    this.shellPhase = 0;
+    for (const id of WEAPON_ORDER) this.models[id].g.visible = id === this.cur;
+    this.root.position.set(0, -0.4, 0);
+  }
+
+  get def() { return WEAPONS[this.cur]; }
+  magSize(id) { return Math.round(WEAPONS[id].mag * (1 + this.game.up.mag * 0.25)); }
+  maxReserve(id) { const w = WEAPONS[id]; return w.reserve === Infinity ? Infinity : Math.round(w.maxReserve * (1 + this.game.up.mag * 0.25)); }
+
+  give(id) {
+    if (this.owned.has(id)) { this.refill(id, 1); return; }
+    this.owned.add(id);
+    this.ammo[id] = { mag: this.magSize(id), reserve: WEAPONS[id].reserve };
+    this.equip(id);
+  }
+  refill(id, frac = 1) {
+    const a = this.ammo[id], mx = this.maxReserve(id);
+    if (mx === Infinity) return;
+    a.reserve = Math.min(mx, a.reserve + Math.ceil(mx * frac));
+  }
+  refillAll(frac) { for (const id of this.owned) this.refill(id, frac); }
+
+  equip(id) {
+    if (!this.owned.has(id) || (id === this.cur && !this.pending)) return;
+    this.pending = id;
+    this.switchT = 0.32;
+    this.reloading = false;
+    this.shellPhase = 0;
+    audio.play('swap');
+  }
+  cycle(dir) {
+    const list = WEAPON_ORDER.filter((w) => this.owned.has(w));
+    const i = list.indexOf(this.pending || this.cur);
+    this.equip(list[(i + dir + list.length) % list.length]);
+  }
+
+  startReload() {
+    const id = this.cur, a = this.ammo[id], w = WEAPONS[id];
+    if (this.reloading || this.switchT > 0 || a.mag >= this.magSize(id) || a.reserve <= 0) return;
+    this.reloading = true;
+    this.reloadT = w.reload * this.game.reloadMul();
+    this.reloadMax = this.reloadT;
+    audio.play(w.shellReload ? 'shell' : 'reload');
+  }
+
+  update(dt) {
+    const g = this.game, input = g.input, P = g.player;
+    const w = this.def, vm = this.models[this.cur];
+    this.fireCd -= dt; this.meleeCd -= dt; this.buffer -= dt;
+    this.bloom = Math.max(0, this.bloom - dt * 0.12);
+    this.recoil *= Math.max(0, 1 - dt * 7); this.recoilYaw *= Math.max(0, 1 - dt * 7);
+    this.kick *= Math.max(0, 1 - dt * 12);
+
+    // weapon switching
+    if (this.switchT > 0) {
+      this.switchT -= dt;
+      if (this.pending && this.switchT < 0.16) {
+        this.models[this.cur].g.visible = false;
+        this.cur = this.pending; this.pending = null;
+        this.models[this.cur].g.visible = true;
+      }
+    }
+    // inputs
+    if (!g.locked) return this.animate(dt);
+    for (let i = 0; i < WEAPON_ORDER.length; i++) if (input.pressed('Digit' + (i + 1))) this.equip(WEAPON_ORDER[i]);
+    if (input.wheel) { this.cycle(input.wheel > 0 ? 1 : -1); }
+    if (input.pressed('KeyR')) this.startReload();
+    if ((input.pressed('KeyV') || input.pressed('KeyF')) && this.meleeCd <= 0) this.melee();
+    if (input.pressed('KeyG') && this.grenades > 0 && this.grenT <= 0) this.throwGrenade();
+    if (this.grenT > 0) this.grenT -= dt;
+
+    const wantAds = input.mouse.right && !P.sprinting && this.switchT <= 0 && this.meleeT <= 0;
+    this.ads += ((wantAds ? 1 : 0) - this.ads) * Math.min(1, dt * 12);
+
+    // reload progress
+    if (this.reloading) {
+      this.reloadT -= dt;
+      if (w.shellReload) {
+        if (this.reloadT <= 0) {
+          const a = this.ammo[this.cur];
+          a.mag++; if (a.reserve !== Infinity) a.reserve--;
+          this.shellPhase = 1;
+          if (a.mag >= this.magSize(this.cur) || a.reserve <= 0) { this.reloading = false; audio.play('reload'); }
+          else { this.reloadT = w.reload * g.reloadMul(); audio.play('shell'); }
+        }
+      } else if (this.reloadT <= 0) {
+        const a = this.ammo[this.cur], need = this.magSize(this.cur) - a.mag;
+        const take = a.reserve === Infinity ? need : Math.min(need, a.reserve);
+        a.mag += take; if (a.reserve !== Infinity) a.reserve -= take;
+        this.reloading = false;
+      }
+    }
+    // firing
+    const trig = input.mouse.left;
+    const clicked = input.mouse.leftPressed;
+    if (clicked) this.buffer = 0.18;
+    const wants = w.auto ? trig : (this.buffer > 0);
+    if (wants && this.fireCd <= 0 && this.switchT <= 0 && this.meleeT <= 0) {
+      const a = this.ammo[this.cur];
+      if (w.shellReload && this.reloading && a.mag > 0) this.reloading = false;
+      if (!this.reloading) {
+        if (a.mag > 0) { this.fire(); this.buffer = 0; }
+        else if (a.reserve > 0) this.startReload();
+        else if (clicked) { audio.play('click'); this.fireCd = 0.25; }
+      }
+    }
+    this.animate(dt);
+  }
+
+  // ------------------------------------------------------------ shooting
+  fire() {
+    const g = this.game, w = this.def, P = g.player, cam = g.camera;
+    const a = this.ammo[this.cur];
+    a.mag--;
+    this.fireCd = 60 / (w.rpm * g.fireRateMul());
+    cam.getWorldDirection(_f);
+    _r.set(1, 0, 0).applyQuaternion(cam.quaternion);
+    _u.set(0, 1, 0).applyQuaternion(cam.quaternion);
+    const origin = cam.position.clone();
+    const moveF = Math.min(1, Math.hypot(P.vel.x, P.vel.z) / 7);
+    let spread = THREE.MathUtils.lerp(w.spread, w.adsSpread, this.ads) + moveF * w.moveSpread * (1 - this.ads * 0.6) + this.bloom + (P.onGround ? 0 : 0.03);
+    if (w.scope && this.ads < 0.9) spread += 0.03;
+    this.bloom = Math.min(0.06, this.bloom + w.bloom);
+    // world-space muzzle point for tracers (approximate gun position in front of camera)
+    const muzzle = this.muzzleWorld();
+    const dmgMul = g.damageMul();
+    if (w.projectile) {
+      const aim = this.aimPoint(origin, _f);
+      const dir = aim.sub(muzzle).normalize();
+      g.projectiles.spawn('rocket', muzzle.clone().addScaledVector(dir, 0.2), dir.multiplyScalar(w.speed), { owner: 'player', dmg: w.dmg * dmgMul, splash: w.splash });
+      g.stats.shots++;
+    } else {
+      const pellets = w.pellets || 1;
+      const acc = new Map();
+      let anyHit = false;
+      for (let i = 0; i < pellets; i++) {
+        const r = spread * Math.sqrt(Math.random()), th = Math.random() * Math.PI * 2;
+        _d.copy(_f).addScaledVector(_r, Math.cos(th) * r).addScaledVector(_u, Math.sin(th) * r).normalize();
+        const res = this.trace(origin, _d, w.pierce);
+        const end = origin.clone().addScaledVector(_d, res.t);
+        let falloff = 1;
+        if (w.falloff) { const [n, f, m] = w.falloff; falloff = res.t <= n ? 1 : res.t >= f ? m : 1 - (1 - m) * (res.t - n) / (f - n); }
+        let pierceMul = 1;
+        for (const h of res.hits) {
+          const e = h.e;
+          const dmg = w.dmg * dmgMul * falloff * pierceMul * (h.head ? w.headMul : 1);
+          pierceMul *= 0.85;
+          const rec = acc.get(e) || { dmg: 0, head: false, point: h.point, n: 0 };
+          rec.dmg += dmg; rec.head = rec.head || h.head; rec.n++;
+          acc.set(e, rec);
+          anyHit = true;
+        }
+        if (!res.hits.length || w.pierce) {
+          if (res.world) {
+            const n = res.world;
+            g.fx.impact(end, n, end.y < 0.05 ? 'snow' : 'stone');
+            if (end.y < 0.05 && this.cur === 'flurry' && Math.random() < 0.3) g.fx.decal(end.x, end.z, 'splat', 0.5);
+          }
+        }
+        if (this.cur === 'icicle') this.iceBeam(muzzle, end);
+        else if (pellets === 1 || i % 3 === 0) g.fx.tracer(muzzle, end, w.tracer, this.cur === 'flurry' ? 0.05 : 0.03, this.cur === 'flurry' ? 0.06 : 0.05);
+      }
+      g.stats.shots++;
+      if (anyHit) g.stats.hits++;
+      let killed = false, head = false;
+      for (const [e, rec] of acc) {
+        const wasDead = e.dead;
+        e.hurt(rec.dmg, { head: rec.head, point: rec.point, dir: _f.clone(), knock: w.knock ? w.knock * rec.n : 0.6, chill: w.chill, weapon: this.cur });
+        if (rec.head) { head = true; g.stats.headshots++; }
+        if (!wasDead && e.dead) killed = true;
+        g.fx.number(rec.point, rec.dmg, rec.head ? 'head' : 'normal');
+        g.fx.burst(rec.point, { count: Math.min(10, 3 + rec.n), color: e.T.gib, speed: 3.5, size: 0.12, life: 0.5, dir: { x: -_f.x, y: 0.4, z: -_f.z }, spread: 0.8 });
+        if (this.cur === 'flurry') g.fx.puff(rec.point, 0xeaf6ff, 1, 0.4, 0.4);
+      }
+      if (acc.size) {
+        g.hud.hitmarker(killed, head);
+        audio.play(head ? 'headshot' : 'hit', { pitch: 0.9 + Math.random() * 0.2, vol: 0.7 });
+      }
+    }
+    // feedback
+    audio.play(w.sound, { pitch: 0.95 + Math.random() * 0.1 });
+    this.recoil += w.recoil * (1 - this.ads * 0.4);
+    this.recoilYaw += (Math.random() - 0.5) * w.recoil * 0.6;
+    this.kick = Math.min(1.5, this.kick + w.kick * 4);
+    this.flashT = 0.05;
+    const vm = this.models[this.cur];
+    vm.flash.visible = true;
+    vm.flash.material.rotation = Math.random() * Math.PI;
+    vm.flash.scale.setScalar((this.cur === 'bauble' ? 0.32 : this.cur === 'pistol' ? 0.16 : 0.22) * (0.8 + Math.random() * 0.4));
+    this.vmLight.color.setHex(w.flash);
+    this.vmLight.intensity = 3;
+    g.fx.flash(muzzle, w.flash, this.cur === 'bauble' || this.cur === 'candle' ? 18 : 8, 0.06);
+    g.shake(this.cur === 'bauble' ? 0.12 : this.cur === 'icicle' ? 0.15 : 0.03);
+    if (this.cur === 'bauble') {
+      g.fx.burst(muzzle, { count: 10, color: 0xffd060, speed: 6, size: 0.12, life: 0.35, glow: true, shape: SHAPE.SPARK, dir: { x: _f.x * 2, y: _f.y * 2, z: _f.z * 2 }, spread: 0.5, gravity: 2 });
+      P.vel.addScaledVector(_f, P.onGround ? -0.8 : -3.5);
+    }
+    if (this.ammo[this.cur].mag === 0 && this.ammo[this.cur].reserve > 0) setTimeout(() => { if (this.cur === w.id && this.ammo[w.id].mag === 0) this.startReload(); }, 220);
+  }
+
+  iceBeam(from, to) {
+    const g = this.game;
+    g.fx.tracer(from, to, 0x80e8ff, 0.09, 0.35);
+    g.fx.tracer(from, to, 0xffffff, 0.03, 0.2);
+    const L = from.distanceTo(to), n = Math.min(60, Math.floor(L * 1.5));
+    for (let i = 0; i < n; i++) {
+      const t = i / n;
+      _c.copy(from).lerp(to, t);
+      g.fx.glow.spawn({ x: _c.x, y: _c.y, z: _c.z, vx: (Math.random() - 0.5) * 0.6, vy: (Math.random() - 0.5) * 0.6, vz: (Math.random() - 0.5) * 0.6, life: 0.6 + Math.random() * 0.4, size: 0.18, size1: 0.02, color: 0x90e8ff, shape: i % 3 ? 0 : 3 });
+    }
+  }
+
+  // Ray against world + enemies; returns {t, world normal|null, hits:[{e, t, head, point}]}
+  trace(origin, dir, pierce = false, maxT = 200) {
+    const g = this.game;
+    const wh = rayWorld(g.world, origin.x, origin.y, origin.z, dir.x, dir.y, dir.z, maxT);
+    const wt = wh ? wh.t : maxT;
+    const hits = [];
+    for (const e of g.enemies.list) {
+      if (e.dead) continue;
+      // quick reject using a bounding sphere around the enemy
+      const c = e.center;
+      const bt = raySphere(origin.x, origin.y, origin.z, dir.x, dir.y, dir.z, c.x, c.y, c.z, e.T.height * e.scale * 0.75 + 0.6);
+      if (bt < 0 || bt > wt + 3) continue;
+      let best = Infinity, head = false;
+      for (const h of e.hits) {
+        e.hitSphereWorld(h, _o);
+        const t = raySphere(origin.x, origin.y, origin.z, dir.x, dir.y, dir.z, _o.x, _o.y, _o.z, h.r);
+        if (t >= 0 && t < best) { best = t; head = h.head; }
+      }
+      if (best < wt) hits.push({ e, t: best, head, point: origin.clone().addScaledVector(dir, best) });
+    }
+    hits.sort((a, b) => a.t - b.t);
+    if (!pierce && hits.length) return { t: hits[0].t, world: null, hits: [hits[0]] };
+    return { t: wt, world: wh ? { x: wh.nx, y: wh.ny, z: wh.nz } : null, hits };
+  }
+
+  aimPoint(origin, dir) {
+    const r = this.trace(origin, dir, false);
+    return origin.clone().addScaledVector(dir, Math.max(2, r.t));
+  }
+
+  muzzleWorld() {
+    const vm = this.models[this.cur];
+    const ads = this.ads;
+    // approximate where the barrel tip would sit in the world
+    const local = new THREE.Vector3(THREE.MathUtils.lerp(vm.hip[0], 0, ads), THREE.MathUtils.lerp(vm.hip[1] + vm.muzzle.y, -0.02, ads), -0.75);
+    return this.game.camera.localToWorld(local);
+  }
+
+  // ------------------------------------------------------------ melee + grenades
+  melee() {
+    const g = this.game, P = g.player;
+    this.meleeT = 0.38; this.meleeCd = 0.55;
+    this.reloading = false;
+    audio.play('melee');
+    g.camera.getWorldDirection(_f);
+    const flat = new THREE.Vector3(_f.x, 0, _f.z).normalize();
+    let hitAny = false;
+    for (const e of g.enemies.list) {
+      if (e.dead) continue;
+      const dx = e.pos.x - P.pos.x, dz = e.pos.z - P.pos.z, d = Math.hypot(dx, dz);
+      if (d > 2.4 + e.radius) continue;
+      if ((dx * flat.x + dz * flat.z) / (d || 1) < 0.35 && d > e.radius + 0.5) continue;
+      const pt = e.center.clone();
+      e.hurt(60 * g.damageMul(), { point: pt, dir: flat.clone(), knock: 9, weapon: 'melee' });
+      g.fx.number(pt, 60 * g.damageMul(), 'normal');
+      g.fx.burst(pt, { count: 12, color: e.T.gib, speed: 5, size: 0.15 });
+      g.fx.sparkle(pt, 0xff4050, 5, 3, 0.3);
+      hitAny = true;
+    }
+    if (hitAny) { audio.play('meleeHit'); g.shake(0.15); g.hud.hitmarker(false, false); }
+  }
+
+  throwGrenade() {
+    const g = this.game, P = g.player, cam = g.camera;
+    this.grenades--; this.grenT = 0.6;
+    cam.getWorldDirection(_f);
+    const start = cam.localToWorld(new THREE.Vector3(-0.2, -0.1, -0.5));
+    const v = _f.clone().multiplyScalar(18); v.y += 4; v.add(P.vel.clone().multiplyScalar(0.5));
+    g.projectiles.spawn('grenade', start, v, { owner: 'player', dmg: 170 * g.damageMul(), splash: 5.2 });
+    audio.play('throw');
+  }
+
+  // ------------------------------------------------------------ viewmodel animation
+  animate(dt) {
+    const g = this.game, P = g.player, input = g.input;
+    const vm = this.models[this.cur], w = this.def;
+    const ads = this.ads;
+    // sway lags behind mouse look
+    this.swayV.x += (-input.mdx * 0.00025 - this.sway.x) * Math.min(1, dt * 10);
+    this.swayV.y += (input.mdy * 0.00025 - this.sway.y) * Math.min(1, dt * 10);
+    this.sway.x += this.swayV.x; this.sway.y += this.swayV.y;
+    this.swayV.multiplyScalar(0.5);
+    this.sway.clampScalar(-0.06, 0.06);
+    this.sway.multiplyScalar(Math.max(0, 1 - dt * 6));
+    const sp = Math.hypot(P.vel.x, P.vel.z);
+    const bobAmt = P.onGround ? Math.min(1, sp / 7) * (1 - ads * 0.85) : 0;
+    const bx = Math.sin(P.bob) * 0.012 * bobAmt, by = -Math.abs(Math.cos(P.bob)) * 0.014 * bobAmt;
+    let x = THREE.MathUtils.lerp(vm.hip[0], -(vm.sightX || 0), ads);
+    let y = THREE.MathUtils.lerp(vm.hip[1], -vm.sightY, ads);
+    let z = THREE.MathUtils.lerp(vm.hip[2], vm.ads, ads);
+    let rx = 0, ry = 0, rz = 0;
+    // sprint pose
+    const spr = P.sprinting && this.meleeT <= 0 ? 1 : 0;
+    this.sprintK = THREE.MathUtils.lerp(this.sprintK || 0, spr, Math.min(1, dt * 8));
+    x += this.sprintK * 0.02; y -= this.sprintK * 0.05; rx -= this.sprintK * 0.3; ry += this.sprintK * 0.7;
+    // reload dip
+    if (this.reloading && !w.shellReload) {
+      const t = 1 - this.reloadT / this.reloadMax;
+      const k = Math.sin(Math.min(1, t) * Math.PI);
+      y -= k * 0.12; rx -= k * 0.5; rz += k * 0.6;
+    }
+    if (w.shellReload) {
+      if (this.reloading) { rz += 0.35; y -= 0.03; }
+      this.shellPhase = Math.max(0, this.shellPhase - dt * 6);
+      if (vm.pump) vm.pump.position.z = -0.28 + Math.sin(this.shellPhase * Math.PI) * 0.06 + (this.fireCd > 0 ? Math.sin(Math.max(0, this.fireCd) / (60 / w.rpm) * Math.PI) * 0.08 : 0);
+    }
+    // switching: lower then raise
+    if (this.switchT > 0) { const k = Math.sin((this.switchT / 0.32) * Math.PI); y -= k * 0.25; rx -= k * 0.6; }
+    // melee: the gun dips while the candy cane swings across
+    if (this.meleeT > 0) {
+      this.meleeT -= dt;
+      const t = 1 - this.meleeT / 0.38;
+      y -= 0.2 * Math.sin(t * Math.PI);
+      this.cane.visible = true;
+      this.cane.position.set(0.35 - t * 0.7, -0.25 + Math.sin(t * Math.PI) * 0.1, -0.45);
+      this.cane.rotation.set(-0.3, 0, 1.2 - t * 2.6);
+    } else this.cane.visible = false;
+    // kick from firing
+    z += this.kick * 0.04; rx += this.kick * 0.12 * (1 - ads * 0.5);
+    this.root.position.set(x + bx + this.sway.x, y + by + this.sway.y, z);
+    this.root.rotation.set(rx + this.sway.y * 2, ry + this.sway.x * 2, rz + this.sway.x * 1.5);
+    vm.g.visible = !(w.scope && ads > 0.85);
+    if (vm.tip) vm.tip.visible = this.ammo.candle.mag > 0 && !(this.reloading && this.cur === 'candle');
+    if (vm.core) vm.core.material.color.setHSL(0.53, 1, 0.55 + Math.sin(performance.now() * 0.006) * 0.15);
+    // muzzle flash
+    this.flashT -= dt;
+    if (this.flashT <= 0) { for (const id of WEAPON_ORDER) this.models[id].flash.visible = false; this.vmLight.intensity = 0; }
+  }
+}

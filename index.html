@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>denj-sfc · please wipe the window</title>
+  <meta name="description" content="Two webapps kept behind a fogged-up shop window. Wipe the glass, shake a snow globe, climb inside.">
+  <meta name="theme-color" content="#0b1030">
+  <link rel="icon" id="favicon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%E2%9D%84%3C/text%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Caveat:wght@500;700&family=Fraunces:ital,opsz,wght,SOFT,WONK@0,9..144,100..900,0..100,0..1;1,9..144,100..900,0..100,0..1&family=Space+Mono:wght@400;700&display=swap">
+  <link rel="stylesheet" href="index.css">
+</head>
+<body>
+
+  <!-- the night outside the shop (it is behind the glass too, don't think about it) -->
+  <div class="sky" aria-hidden="true">
+    <div class="aurora"><i></i><i></i><i></i></div>
+    <div class="stars" id="stars"></div>
+    <div class="moon" id="moon">
+      <div class="eye l"><i></i></div>
+      <div class="eye r"><i></i></div>
+      <div class="mouth"></div>
+    </div>
+  </div>
+
+  <header class="meta">
+    <span>DENJ&#8209;SFC</span>
+    <span class="meta-mid">SHOP WINDOW Nº&nbsp;001 · OPEN ALWAYS · NEVER STAFFED</span>
+    <span id="clock">--:--:--</span>
+  </header>
+
+  <aside class="gauge" aria-hidden="true">
+    <div class="gauge-label">CONDENSATION</div>
+    <div class="tube"><div class="mercury" id="mercury"></div><div class="ticks"></div></div>
+    <div class="gauge-val" id="gaugeVal">100%</div>
+  </aside>
+
+  <aside class="ticker" aria-hidden="true"><div class="ticker-track" id="ticker"></div></aside>
+
+  <main>
+    <section class="hero">
+      <h1 class="title" id="title" aria-label="denj-sfc">DENJ·SFC</h1>
+      <p class="sub">
+        two (2) webapps are kept behind this glass.<br>
+        <em>wipe</em> to look · <em>hold</em> to breathe on it · <em>click a globe</em> to climb inside
+      </p>
+
+      <div class="display">
+        <div class="globes">
+
+          <a class="unit" href="slopfest/" data-app="slopfest" data-color="#1a3368" data-name="SLOPFEST">
+            <div class="globe">
+              <div class="interior int-slop">
+                <div class="ground"></div>
+                <div class="orbit" data-orbit="62,16,9000">
+                  <span class="thing">🎄</span>
+                  <span class="thing">⛄</span>
+                  <span class="thing">♞</span>
+                </div>
+              </div>
+              <canvas class="globe-snow"></canvas>
+              <div class="glass"></div>
+            </div>
+            <div class="base" data-snow="12"><div class="plaque"><b>SLOPFEST</b><span>a very merry mayhem</span></div></div>
+            <div class="tag">
+              <p>three games in one tin: hold off a snowman horde, a snowball siege in first person, and 3D nutcracker chess against an elf.</p>
+              <p class="status">● in stock</p>
+            </div>
+          </a>
+
+          <a class="unit" href="holly-jolly-havoc/" data-app="havoc" data-color="#4a0f1c" data-name="HOLLY JOLLY HAVOC">
+            <div class="globe">
+              <div class="interior int-havoc">
+                <div class="ground"></div>
+                <div class="orbit" data-orbit="66,18,-14000">
+                  <span class="gate" style="--c:#ff3040"></span>
+                  <span class="gate" style="--c:#30ff70"></span>
+                  <span class="gate" style="--c:#ffc840"></span>
+                  <span class="gate" style="--c:#4090ff"></span>
+                  <span class="gate" style="--c:#fff0d0"></span>
+                  <span class="gate" style="--c:#ff60d0"></span>
+                  <span class="gate" style="--c:#30ff70"></span>
+                  <span class="gate" style="--c:#ff3040"></span>
+                </div>
+                <span class="hero-gift">🎁</span>
+              </div>
+              <canvas class="globe-snow"></canvas>
+              <div class="glass"></div>
+            </div>
+            <div class="base" data-snow="12"><div class="plaque"><b>HOLLY JOLLY HAVOC</b><span>eight enchanted gates</span></div></div>
+            <div class="tag">
+              <p>a walled winter village square with eight enchanted gates. something keeps coming through them. you are the something's problem.</p>
+              <p class="status" id="havocStatus">● in stock</p>
+            </div>
+          </a>
+
+        </div>
+        <div class="shelf" data-snow="16"></div>
+      </div>
+
+      <p class="scroll-hint">↓ receipt ↓</p>
+    </section>
+
+    <section class="receipt-zone">
+      <div class="printer"><div class="slot"></div><span class="printer-label">THERMAL · DO NOT TOUCH</span></div>
+      <div class="paper-well">
+        <pre class="receipt" id="receipt" aria-label="Receipt of your visit"></pre>
+      </div>
+    </section>
+  </main>
+
+  <canvas id="snow" aria-hidden="true"></canvas>
+  <div id="frost" aria-hidden="true"></div>
+  <canvas id="fog" aria-hidden="true"></canvas>
+  <div id="cursor" aria-hidden="true"><span></span></div>
+  <div id="portal" aria-hidden="true"><span></span></div>
+
+  <script type="module" src="index.js"></script>
+</body>
+</html>

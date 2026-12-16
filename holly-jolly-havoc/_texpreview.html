@@ -1,0 +1,10 @@
+<!DOCTYPE html><html><head><script type="importmap">{"imports":{"three":"./vendor/three.module.js"}}</script>
+<style>body{background:#333;margin:0;display:flex;flex-wrap:wrap}div{color:#fff;font:10px sans-serif;margin:2px}canvas{width:150px;height:150px;display:block;background:repeating-conic-gradient(#555 0 25%,#777 0 50%) 0/20px 20px}</style></head><body>
+<script type="module">
+import { generateTextures, TX } from './js/textures.js';
+const t0=performance.now();
+await generateTextures(8);
+window.genTime = performance.now()-t0;
+for (const [k,t] of Object.entries(TX)) { const d=document.createElement('div'); d.textContent=k; const c=t.image; d.appendChild(c); document.body.appendChild(d);}
+window.done=true;
+</script></body></html>

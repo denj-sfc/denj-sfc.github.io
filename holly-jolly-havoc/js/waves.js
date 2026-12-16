@@ -1,0 +1,157 @@
+// Wave director: builds each wave from a budget, trickles enemies in through the gates.
+import * as THREE from 'three';
+import { Enemy, TYPES } from './enemies.js';
+import { audio } from './audio.js';
+
+export const DIFFICULTY = {
+  nice: { name: 'Nice', hp: 0.75, dmg: 0.55, budget: 0.8, cookies: 1.2 },
+  naughty: { name: 'Naughty', hp: 1, dmg: 1, budget: 1, cookies: 1 },
+  krampus: { name: 'Krampus', hp: 1.3, dmg: 1.45, budget: 1.25, cookies: 0.9 },
+};
+
+const INTRO = {
+  2: ['Gingerbread Raiders', 'Fast, fragile, and zig-zagging'],
+  3: ['Snowball Lobbers', 'They keep their distance. Close in!'],
+  4: ['Present Mimics', 'They explode. Shoot them from afar'],
+  6: ['Nutcracker Soldiers', 'Dodge out of the red laser before they fire'],
+  7: ['Feral Reindeer', 'Sidestep the charge so they hit a wall'],
+};
+
+export class Waves {
+  constructor(game) { this.game = game; this.reset(); }
+  reset() {
+    this.wave = 0; this.queue = []; this.spawnT = 0; this.active = false;
+    this.inter = 0; this.bosses = [];
+  }
+  get diff() { return DIFFICULTY[this.game.difficulty]; }
+  params(n) {
+    const D = this.diff;
+    return {
+      hpMul: D.hp * (1 + 0.11 * (n - 1) + 0.004 * n * n),
+      dmgMul: D.dmg * (1 + 0.04 * (n - 1)),
+      maxAlive: Math.min(32, Math.round(7 + n * 1.5)),
+      interval: Math.max(0.35, 1.5 - n * 0.06),
+      elite: n >= 5 ? Math.min(0.22, 0.035 * (n - 4)) : 0,
+    };
+  }
+  startIntermission(t) { this.active = false; this.inter = t; }
+
+  startWave() {
+    const g = this.game, n = ++this.wave;
+    const D = this.diff;
+    this.p = this.params(n);
+    this.active = true; this.inter = 0;
+    const isBoss = n % 5 === 0;
+    let budget = D.budget * (6 + n * 3.2 + n * n * 0.12) * (isBoss ? 0.45 : 1);
+    const pool = Object.entries(TYPES).filter(([, t]) => !t.boss && t.unlock <= n);
+    const q = [];
+    if (INTRO[n]) {
+      const key = Object.keys(TYPES).find((k) => TYPES[k].unlock === n);
+      for (let i = 0; i < 3; i++) { q.push(key); budget -= TYPES[key].cost; }
+    }
+    while (budget > 0) {
+      const tot = pool.reduce((s, [, t]) => s + t.weight, 0);
+      let r = Math.random() * tot, pick = pool[0][0];
+      for (const [k, t] of pool) { r -= t.weight; if (r <= 0) { pick = k; break; } }
+      q.push(pick); budget -= TYPES[pick].cost;
+    }
+    // shuffle, but keep a few basic enemies up front
+    for (let i = q.length - 1; i > 0; i--) { const j = (Math.random() * (i + 1)) | 0; [q[i], q[j]] = [q[j], q[i]]; }
+    this.queue = q;
+    this.total = q.length;
+    this.spawnT = 1.0;
+    this.bosses = [];
+    if (isBoss) {
+      const cycle = n / 5;
+      const kinds = n >= 20 && n % 10 === 0 ? ['yeti', 'krampus'] : [cycle % 2 === 1 ? 'yeti' : 'krampus'];
+      this.bossQueue = kinds;
+      this.bossT = 3;
+      const B = TYPES[kinds[0]];
+      g.hud.banner(`Wave ${n}`, kinds.length > 1 ? 'Both of them. Good luck.' : `Boss: ${B.name}`, 3, true);
+      audio.play('boss');
+      audio.music('boss');
+    } else {
+      this.bossQueue = [];
+      const intro = INTRO[n];
+      g.hud.banner(`Wave ${n}`, intro ? `New threat: ${intro[0]}. ${intro[1]}` : n === 1 ? 'Defend the village square!' : 'Here they come…', intro ? 3.5 : 2.2);
+      audio.play('waveStart');
+      audio.music('combat');
+    }
+  }
+
+  get alive() { return this.game.enemies.list.length; }
+  get remaining() { return this.queue.length + this.alive + (this.bossQueue?.length || 0); }
+
+  pickSpawn(near = null) {
+    const P = this.game.player, S = this.game.world.spawns;
+    if (near) {
+      let best = S[0], bd = Infinity;
+      for (const s of S) { const d = s.distanceTo(near); if (d < bd) { bd = d; best = s; } }
+      return best;
+    }
+    const far = S.filter((s) => s.distanceTo(P.pos) > 22);
+    const list = far.length ? far : S;
+    return list[(Math.random() * list.length) | 0];
+  }
+
+  spawn(key, at, opts = {}) {
+    const g = this.game;
+    const pos = at.clone().add(new THREE.Vector3((Math.random() - 0.5) * 3, 0, (Math.random() - 0.5) * 3));
+    const e = new Enemy(g, key, pos, { hpMul: this.p.hpMul * (opts.hpMul || 1), dmgMul: this.p.dmgMul, elite: opts.elite });
+    g.enemies.add(e);
+    g.fx.puff(pos.clone().setY(1), 0xeaf2ff, 5, 1.5, 0.8);
+    return e;
+  }
+
+  // used by bosses: bring in extra minions, optionally next to a position
+  summon(key, count, near = null) {
+    const g = this.game;
+    for (let i = 0; i < count; i++) {
+      let at;
+      if (near) {
+        const a = Math.random() * Math.PI * 2;
+        at = near.clone().add(new THREE.Vector3(Math.cos(a) * 2.5, 0, Math.sin(a) * 2.5));
+        g.fx.puff(at.clone().setY(1), 0x302030, 6, 1.4, 0.8);
+      } else at = this.pickSpawn();
+      this.spawn(key, at);
+    }
+  }
+
+  update(dt) {
+    const g = this.game;
+    if (!this.active) {
+      if (this.inter > 0) {
+        if (!g.shopOpen) this.inter -= dt;
+        if (this.inter <= 0) this.startWave();
+      }
+      return;
+    }
+    // bosses arrive after a short delay
+    if (this.bossQueue.length) {
+      this.bossT -= dt;
+      if (this.bossT <= 0) {
+        const key = this.bossQueue.shift();
+        const cycle = Math.floor(this.wave / 5);
+        const e = this.spawn(key, this.pickSpawn(), { hpMul: (1 + 0.35 * (cycle - 1)) / this.p.hpMul * this.diff.hp * (1 + 0.04 * this.wave) });
+        this.bosses.push(e);
+        g.hud.bossBar(e);
+        audio.play(e.T.voice, { vol: 1.6 });
+        this.bossT = 6;
+      }
+    }
+    this.spawnT -= dt;
+    if (this.queue.length && this.spawnT <= 0 && this.alive < this.p.maxAlive) {
+      const gate = this.pickSpawn();
+      const group = Math.min(this.queue.length, 1 + ((Math.random() * (this.wave > 4 ? 3 : 2)) | 0));
+      for (let i = 0; i < group; i++) {
+        const key = this.queue.shift();
+        this.spawn(key, gate, { elite: Math.random() < this.p.elite });
+      }
+      this.spawnT = this.p.interval * group * (0.7 + Math.random() * 0.6);
+    }
+    if (!this.queue.length && !this.bossQueue.length && this.alive === 0) {
+      this.active = false;
+      g.onWaveCleared(this.wave);
+    }
+  }
+}
