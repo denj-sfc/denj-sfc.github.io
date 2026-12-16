@@ -58,8 +58,8 @@ export class Hud {
     const ar = Math.ceil(P.armor);
     this.set('armor', ar, () => { this.el['h-armor'].textContent = ar; this.el['h-armor-fill'].style.width = (P.armor / P.maxArmor) * 100 + '%'; });
     this.set('gren', A.grenades, (v) => { this.el['h-gren'].textContent = v; });
-    this.el['ab-dash-cd'].style.width = Math.max(0, P.dashCd / 2.2) * 100 + '%';
-    this.set('wname', w.name, (v) => { this.el['h-wname'].textContent = v; });
+    this.el['ab-dash-cd'].style.width = Math.max(0, P.dashCd / P.dashMax) * 100 + '%';
+    this.set('wname', w.name + w.level, () => { this.el['h-wname'].innerHTML = w.name + (w.level > 1 ? ` <span class="lv">Lv ${w.level}</span>` : ''); });
     this.set('mag', a.mag, (v) => { this.el['h-mag'].textContent = v; this.el['h-mag'].parentElement.classList.toggle('empty', v === 0); });
     this.set('res', a.reserve, (v) => { this.el['h-res'].textContent = '/ ' + (v === Infinity ? '∞' : v); });
     const needReload = a.mag <= Math.ceil(A.magSize(A.cur) * 0.25) && a.reserve > 0 && !A.reloading;
@@ -75,7 +75,7 @@ export class Hud {
     const showCombo = g.combo >= 2;
     this.set('comboShow', showCombo, (v) => this.el.combo.classList.toggle('hidden', !v));
     this.set('combo', g.combo, (v) => { this.el['h-combo'].textContent = `x${g.comboMul().toFixed(1)} combo (${v})`; this.el.combo.classList.remove('pop'); void this.el.combo.offsetWidth; this.el.combo.classList.add('pop'); });
-    if (showCombo) this.el['h-combo-fill'].style.width = Math.max(0, g.comboT / 3) * 100 + '%';
+    if (showCombo) this.el['h-combo-fill'].style.width = Math.max(0, g.comboT / g.comboTime()) * 100 + '%';
     // crosshair spread
     const spread = Math.max(w.spread, 0.004) * (1 - A.ads * 0.7) + A.bloom + Math.min(1, Math.hypot(P.vel.x, P.vel.z) / 7) * w.moveSpread + (P.onGround ? 0 : 0.03);
     const gap = 5 + spread * (window.innerHeight / (2 * Math.tan((g.camera.fov * Math.PI) / 360)));
@@ -113,10 +113,15 @@ export class Hud {
       }
     }
     // intermission
-    const inter = !g.waves.active && g.waves.inter > 0;
+    const inter = !g.waves.active && g.waves.inter > 0 && g.gifts.pendingT <= 0 && !g.gifts.open;
     this.set('inter', inter, (v) => this.el.intermission.classList.toggle('hidden', !v));
     if (inter) {
-      this.set('iwave', g.waves.wave + 1, (v) => { this.el['i-wave'].textContent = v; });
+      this.set('iwave', g.waves.wave + 1, (v) => {
+        this.el['i-wave'].textContent = v;
+        const note = g.waves.preview(v);
+        $('i-note').textContent = note;
+        $('i-note').classList.toggle('boss', v % 5 === 0);
+      });
       this.set('itime', Math.ceil(g.waves.inter), (v) => { this.el['i-time'].textContent = v; });
     }
     // power-ups

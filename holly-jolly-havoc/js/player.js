@@ -15,7 +15,7 @@ export class Player {
     this.yaw = 0; this.pitch = 0;
     this.maxHp = 100; this.hp = 100; this.armor = 0; this.maxArmor = 100;
     this.onGround = true; this.coyote = 0; this.jumpBuf = 0;
-    this.dashCd = 0; this.dashT = 0; this.sprinting = false;
+    this.dashCd = 0; this.dashT = 0; this.sprinting = false; this.invT = 0;
     this.bob = 0; this.stepPhase = 0; this.camY = this.eyeH; this.landK = 0;
     this.dead = false; this.lastHurt = 0; this.onIce = false;
     this.regenDelay = 0;
@@ -58,7 +58,7 @@ export class Player {
       if (!wl) { dx = -sy; dz = -cy; }
       this.vel.x = dx * 21; this.vel.z = dz * 21;
       if (this.vel.y < 0) this.vel.y = 0;
-      this.dashT = 0.17; this.dashCd = 2.2;
+      this.dashT = 0.17; this.dashCd = this.dashMax;
       audio.play('dash');
       g.fx.puff(this.pos.clone().setY(this.pos.y + 0.3), 0xffffff, 6, 0.8, 0.5);
       g.hud.dashUsed();
@@ -149,10 +149,10 @@ export class Player {
   hurt(dmg, from, knock = 0) {
     const g = this.game;
     if (this.dead || g.state !== 'playing' || dmg <= 0) return;
-    if (g.settings.god) return;
+    if (g.settings.god || this.invT > 0) return;
     let d = dmg;
     if (this.armor > 0) {
-      const absorbed = Math.min(this.armor, d * 0.6);
+      const absorbed = Math.min(this.armor, d * (g.gifts.has('tinsel') ? 0.8 : 0.6));
       this.armor -= absorbed; d -= absorbed;
       audio.play('armorHit', { vol: 0.6 });
     }
@@ -167,7 +167,15 @@ export class Player {
     g.hud.hurtFlash(Math.min(1, d / 30));
     g.shake(Math.min(0.4, d / 60));
     audio.play('hurt', { vol: 0.8 });
+    if (this.hp <= 0 && g.gifts.has('miracle') && !g.miracleUsed) {
+      g.miracleUsed = true;
+      this.hp = 1; this.invT = 1.5;
+      g.hud.toast('✨ Christmas Miracle!', 'power', '#ffe080');
+      g.hud.pickupFlash('#ffe080');
+      audio.play('powerup');
+    }
     if (this.hp <= 0) { this.hp = 0; this.dead = true; g.gameOver(); }
   }
+  get dashMax() { return this.game.gifts.has('sleigh') ? 1.1 : 2.2; }
   heal(n) { this.hp = Math.min(this.maxHp, this.hp + n); }
 }

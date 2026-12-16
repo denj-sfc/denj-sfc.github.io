@@ -416,7 +416,10 @@ export class Arsenal {
           if (w.freezeHit) e.frozenT = Math.max(e.frozenT, e.T.boss ? 0.35 : 1.6);
         }
         if (rec.head) { head = true; g.stats.headshots++; }
-        if (!wasDead && e.dead) killed = true;
+        if (!wasDead && e.dead) {
+          killed = true;
+          if (rec.head && g.gifts.has('jingle')) { const am = this.ammo[this.cur]; am.mag = Math.min(this.magSize(this.cur), am.mag + 2); }
+        }
         g.fx.number(rec.point, rec.dmg, rec.head ? 'head' : 'normal');
         g.fx.burst(rec.point, { count: Math.min(10, 3 + rec.n), color: e.T.gib, speed: 3.5, size: 0.12, life: 0.5, dir: { x: -_f.x, y: 0.4, z: -_f.z }, spread: 0.8 });
         if (this.cur === 'flurry') g.fx.puff(rec.point, 0xeaf6ff, 1, 0.4, 0.4);
@@ -527,7 +530,7 @@ export class Arsenal {
     cam.getWorldDirection(_f);
     const start = cam.localToWorld(new THREE.Vector3(-0.2, -0.1, -0.5));
     const v = _f.clone().multiplyScalar(18); v.y += 4; v.add(P.vel.clone().multiplyScalar(0.5));
-    g.projectiles.spawn('grenade', start, v, { owner: 'player', dmg: 170 * g.damageMul(), splash: 5.2 });
+    g.projectiles.spawn('grenade', start, v, { owner: 'player', dmg: 170 * g.damageMul() * (g.gifts.has('stocking') ? 1.4 : 1), splash: 5.2 });
     audio.play('throw');
   }
 

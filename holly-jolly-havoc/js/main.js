@@ -47,7 +47,7 @@ renderer.compile(game.vmScene, game.vmCamera);
 $('load-fill').style.width = '100%';
 
 // ------------------------------------------------------------------ screens
-const screens = ['menu', 'howto', 'settings', 'pause', 'shop', 'gameover'];
+const screens = ['menu', 'howto', 'settings', 'pause', 'shop', 'gift', 'gameover'];
 let returnTo = 'menu';
 function show(id) { for (const s of screens) $(s).classList.toggle('hidden', s !== id); }
 // sub-screens (settings, how to play) replace the screen they were opened from and
@@ -114,7 +114,7 @@ $('btn-resume').addEventListener('click', () => { input.lock(); });
 $('btn-pause-settings').addEventListener('click', () => { syncSettingsUI(); showOverlay('settings', 'pause'); });
 $('btn-pause-howto').addEventListener('click', () => showOverlay('howto', 'pause'));
 $('btn-quit').addEventListener('click', toMenu);
-canvas.addEventListener('click', () => { if (game.state === 'playing' && !game.shopOpen && !input.locked) input.lock(); });
+canvas.addEventListener('click', () => { if (game.state === 'playing' && !game.modal && !input.locked) input.lock(); });
 
 document.addEventListener('pointerlockchange', () => {
   if (input.locked) {
@@ -122,14 +122,16 @@ document.addEventListener('pointerlockchange', () => {
     $('pause').classList.add('hidden');
     $('settings').classList.add('hidden');
     $('howto').classList.add('hidden');
-  } else if (game.state === 'playing' && !game.shopOpen) {
+  } else if (game.state === 'playing' && !game.modal) {
     game.paused = true;
     $('pause-title').textContent = 'Paused';
+    const gifts = game.gifts.summary();
+    $('pause-gifts').textContent = gifts ? `Gifts: ${gifts}` : '';
     $('pause').classList.remove('hidden');
   }
 });
 document.addEventListener('pointerlockerror', () => {
-  if (game.state === 'playing' && !game.shopOpen) {
+  if (game.state === 'playing' && !game.modal) {
     game.paused = true;
     $('pause-title').textContent = 'Ready?';
     $('pause').classList.remove('hidden');
@@ -153,6 +155,7 @@ function toMenu() {
   game.state = 'menu';
   game.paused = false;
   game.shopOpen = false;
+  game.gifts.reset();
   game.clear();
   game.hud.show(false);
   show('menu');

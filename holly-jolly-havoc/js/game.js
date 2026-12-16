@@ -15,6 +15,7 @@ import { Pickups, POWERS } from './pickups.js';
 import { Waves, DIFFICULTY } from './waves.js';
 import { Hud } from './hud.js';
 import { Shop } from './shop.js';
+import { Gifts, giftWave } from './gifts.js';
 import { audio } from './audio.js';
 
 const $ = (id) => document.getElementById(id);
@@ -87,6 +88,7 @@ export class Game {
     this.waves = new Waves(this);
     this.hud = new Hud(this);
     this.shop = new Shop(this);
+    this.gifts = new Gifts(this);
     this.state = 'menu';
     this.time = 0;
     this.shakeT = 0; this.shakeV = { x: 0, y: 0, z: 0 };
@@ -136,12 +138,31 @@ export class Game {
   reloadMul() { return Math.pow(0.88, this.up.reload) * (this.powers.sugar > 0 ? 0.6 : 1); }
   moveMul() { return (1 + this.up.speed * 0.07) * (this.powers.sugar > 0 ? 1.3 : 1); }
   fovScale() { return this.camera.fov / this.settings.fov; }
-  comboMul() { return 1 + Math.min(this.combo, 20) * 0.1; }
-  get locked() { return this.input.locked && this.state === 'playing' && !this.shopOpen; }
+  comboMul() { return 1 + Math.min(this.combo, this.gifts.has('keeper') ? 30 : 20) * 0.1; }
+  comboTime() { return this.gifts.has('keeper') ? 5 : 3; }
+  // cookies per kill grow a little every wave so late-game prices stay reachable
+  waveCookieMul() { return 1 + 0.03 * Math.max(0, this.waves.wave - 1); }
+  // extra damage from Santa's Gifts, applied to every hit the player deals
+  perkDamageMul(e) {
+    const G = this.gifts;
+    let m = 1;
+    if (G.has('pact')) m *= 1.3;
+    if (G.has('giant') && (e.elite || e.T.boss)) m *= 1.4;
+    if (G.has('frost') && (e.slowT > 0 || e.frozenT > 0)) m *= 1.35;
+    return m;
+  }
+  get modal() { return this.shopOpen || this.gifts.open; }
+  get locked() { return this.input.locked && this.state === 'playing' && !this.modal; }
+
+  recalcMaxHp() {
+    const P = this.player;
+    P.maxHp = 100 + this.up.hp * 25 - (this.gifts.has('pact') ? 20 : 0);
+    P.hp = Math.min(P.hp, P.maxHp);
+  }
 
   applyUpgrade(id) {
     this.up[id]++;
-    if (id === 'hp') { this.player.maxHp = 100 + this.up.hp * 25; this.player.heal(25); }
+    if (id === 'hp') { this.recalcMaxHp(); this.player.heal(25); }
     if (id === 'belt') { this.arsenal.maxGrenades = 4 + this.up.belt * 2; this.arsenal.grenades += 2; }
   }
 
@@ -153,10 +174,12 @@ export class Game {
     this.up = { dmg: 0, hp: 0, reload: 0, speed: 0, mag: 0, vamp: 0, magnet: 0, belt: 0 };
     this.arsenal.reset();
     this.waves.reset();
+    this.gifts.reset();
     this.hud.reset();
     this.score = 0; this.cookies = 0; this.combo = 0; this.comboT = 0; this.bestCombo = 0;
     this.powers = { sugar: 0, naughty: 0, cookies: 0 };
-    this.stats = { kills: 0, shots: 0, hits: 0, headshots: 0, damageTaken: 0, elites: 0, bosses: 0, start: performance.now() };
+    this.stats = { kills: 0, shots: 0, hits: 0, headshots: 0, damageTaken: 0, elites: 0, bosses: 0, flawless: 0, start: performance.now() };
+    this.waveDmgStart = 0; this.miracleUsed = false;
     this.startBest = this.loadBest();
     this.state = 'playing';
     this.shopOpen = false;
@@ -194,14 +217,14 @@ export class Game {
       if (amount <= 0) continue;
       const dir = c.clone().sub(pos).setY(0).normalize();
       const point = c.clone();
-      e.hurt(amount, { point, dir, knock: 10 * f, weapon: owner === 'player' ? 'explosion' : 'mimic' });
+      e.hurt(amount, { point, dir, knock: 10 * f, weapon: owner === 'player' ? (opts.weapon || 'explosion') : 'mimic' });
       if (owner === 'player') { hit = true; if (e.dead) kill = true; this.fx.number(point, amount, 'normal'); }
     }
     if (hit) this.hud.hitmarker(kill, false);
     const P = this.player;
     const pc = P.pos.clone(); pc.y += 0.9;
     const d = pc.distanceTo(pos);
-    if (d < radius + 0.5) {
+    if (d < radius + 0.5 && !opts.noSelf) {
       const f = Math.max(0, 1 - d / (radius + 0.5));
       const dir = pc.sub(pos).normalize();
       if (owner === 'player') {
@@ -223,19 +246,24 @@ export class Game {
     this.stats.kills++;
     if (e.elite) this.stats.elites++;
     if (e.T.boss) this.stats.bosses++;
-    this.combo++; this.comboT = 3;
+    this.combo++; this.comboT = this.comboTime();
     this.bestCombo = Math.max(this.bestCombo, this.combo);
     const mul = this.comboMul();
-    const cookies = Math.round(e.T.cookies * mul * D.cookies * (e.elite ? 3 : 1) * (this.powers.cookies > 0 ? 2 : 1) * (1 + this.up.magnet * 0.1));
+    const cookies = Math.round(e.T.cookies * mul * D.cookies * this.waveCookieMul() * (e.elite ? 3 : 1) * (this.powers.cookies > 0 ? 2 : 1) * (1 + this.up.magnet * 0.1));
     this.cookies += cookies;
     this.score += Math.round(e.T.score * mul * (info.head ? 1.5 : 1) * (e.elite ? 2 : 1));
     const at = e.pos.clone(); at.y += e.T.height * e.scale * 0.8;
     this.fx.number(at, `+${cookies} 🍪`, 'cookie');
     if (this.up.vamp) this.player.heal(3 * this.up.vamp);
-    const wName = info.weapon ? (WEAPONS[info.weapon]?.name || (info.weapon === 'melee' ? 'Candy Cane' : info.weapon === 'explosion' ? 'Boom' : 'Mimic blast')) : '';
+    if (this.gifts.has('sleigh')) this.player.dashCd = Math.max(0, this.player.dashCd - 0.5);
+    if (this.gifts.has('boom') && !e.T.boss && info.weapon !== 'boom' && Math.random() < 0.2) {
+      const c = e.center.clone();
+      setTimeout(() => { if (this.state === 'playing') this.explode(c, 3.6, 70 * this.damageMul(), 'player', { noSelf: true, weapon: 'boom' }); }, 120);
+    }
+    const wName = info.weapon ? (WEAPONS[info.weapon]?.name || ({ melee: 'Candy Cane', explosion: 'Boom', boom: 'Ornament burst' }[info.weapon] || 'Mimic blast')) : '';
     this.hud.killfeed(`${e.elite ? '<span class="el">★ Elite</span> ' : ''}${e.T.name}${info.head ? ' <span class="hd">✦ headshot</span>' : ''} <small>· ${wName}</small> <b style="color:#ffd98a">+${cookies}</b>`);
     // drops
-    const r = Math.random();
+    const r = Math.random() * (this.gifts.has('lucky') ? 0.5 : 1);
     if (e.elite || (e.T.boss)) {
       this.pickups.spawn('power', at);
       if (e.T.boss) { this.pickups.spawn('health', at); this.pickups.spawn('ammo', at); this.pickups.spawn('armor', at); }
@@ -250,13 +278,30 @@ export class Game {
     }
   }
 
+  onWaveStart(n) {
+    const P = this.player, G = this.gifts;
+    this.waveDmgStart = this.stats.damageTaken;
+    this.miracleUsed = false;
+    if (G.has('scrooge')) {
+      const interest = Math.min(600, Math.floor(this.cookies * 0.12));
+      if (interest > 0) { this.cookies += interest; this.hud.toast(`💰 +${interest} cookies interest`, 'ammo'); }
+    }
+    if (G.has('tinsel')) P.armor = Math.max(P.armor, 25);
+    void n;
+  }
+
   onWaveCleared(n) {
-    const bonus = 40 + n * 15;
+    const flawless = this.stats.damageTaken - (this.waveDmgStart ?? 0) < 0.5;
+    const bonus = Math.round((50 + n * 20) * (flawless ? 2 : 1));
     this.cookies += bonus;
-    this.score += n * 250;
+    this.score += n * 250 * (flawless ? 2 : 1);
+    if (flawless) this.stats.flawless++;
     this.player.heal(15);
-    this.arsenal.grenades = Math.min(this.arsenal.maxGrenades, this.arsenal.grenades + 1);
-    this.hud.banner(`Wave ${n} cleared!`, `+${bonus} cookie bonus · Press B for the Workshop`, 3.5);
+    const A = this.arsenal;
+    A.grenades = this.gifts.has('stocking') ? A.maxGrenades : Math.min(A.maxGrenades, A.grenades + 1);
+    const gift = giftWave(n) && this.gifts.available.length > 0;
+    if (gift) this.gifts.queue();
+    this.hud.banner(flawless ? `Flawless wave ${n}!` : `Wave ${n} cleared!`, `+${bonus} cookie bonus${flawless ? ' (doubled: no damage taken)' : ''}${gift ? ' · Santa has a gift for you…' : ' · Press B for the Workshop'}`, 3.5);
     audio.play('waveClear');
     audio.music('calm');
     this.waves.startIntermission(n % 5 === 4 ? 25 : 20);
@@ -282,6 +327,7 @@ export class Game {
     this.state = 'over';
     this.shopOpen = false;
     $('shop').classList.add('hidden');
+    this.gifts.close();
     audio.play('gameOver');
     audio.music(null);
     this.input.unlock();
@@ -290,9 +336,11 @@ export class Game {
     const S = this.stats, acc = S.shots ? Math.round((S.hits / S.shots) * 100) : 0;
     const mins = Math.floor((performance.now() - S.start) / 60000), secs = Math.floor(((performance.now() - S.start) / 1000) % 60);
     $('go-sub').textContent = `You survived until wave ${this.waves.wave} on ${DIFFICULTY[this.difficulty].name}.`;
-    const cards = [['Score', this.score.toLocaleString()], ['Wave', this.waves.wave], ['Kills', S.kills], ['Headshots', S.headshots], ['Accuracy', acc + '%'], ['Best combo', this.bestCombo], ['Elites', S.elites], ['Bosses', S.bosses], ['Time', `${mins}:${String(secs).padStart(2, '0')}`]];
+    const cards = [['Score', this.score.toLocaleString()], ['Wave', this.waves.wave], ['Kills', S.kills], ['Headshots', S.headshots], ['Accuracy', acc + '%'], ['Best combo', this.bestCombo], ['Elites', S.elites], ['Bosses', S.bosses], ['Flawless waves', S.flawless], ['Time', `${mins}:${String(secs).padStart(2, '0')}`]];
     $('go-stats').innerHTML = cards.map(([k, v]) => `<div class="stat-c"><b>${v}</b><span>${k}</span></div>`).join('');
     $('go-best').classList.toggle('hidden', !best);
+    const gifts = this.gifts.summary();
+    $('go-gifts').textContent = gifts ? `Gifts: ${gifts}` : '';
     setTimeout(() => { $('gameover').classList.remove('hidden'); this.hud.show(false); }, 1600);
   }
 
@@ -311,7 +359,7 @@ export class Game {
 
   // ------------------------------------------------------------ shop
   openShop() {
-    if (this.state !== 'playing' || this.waves.active || this.shopOpen) return;
+    if (this.state !== 'playing' || this.waves.active || this.modal || this.gifts.pendingT > 0) return;
     this.shopOpen = true;
     this.shop.render();
     $('shop').classList.remove('hidden');
@@ -343,7 +391,7 @@ export class Game {
       if (running) {
         if (this.locked) {
           if (input.pressed('KeyB')) this.openShop();
-          if (input.pressed('KeyN') && !this.waves.active) this.waves.inter = 0.01;
+          if (input.pressed('KeyN') && !this.waves.active && this.gifts.pendingT <= 0) this.waves.inter = 0.01;
         }
         this.player.update(dt);
         // aim with this frame's view, not last frame's
@@ -357,6 +405,8 @@ export class Game {
           this.pickups.update(dt);
         }
         this.waves.update(dt);
+        this.gifts.update(dt);
+        if (this.player.invT > 0) this.player.invT -= dt;
         for (const k in this.powers) this.powers[k] = Math.max(0, this.powers[k] - dt);
         if (this.comboT > 0) { this.comboT -= dt; if (this.comboT <= 0) this.combo = 0; }
         let intensity = Math.min(1, this.enemies.list.length / 14);

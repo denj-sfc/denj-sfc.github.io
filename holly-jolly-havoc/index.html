@@ -71,7 +71,9 @@
           <ul class="tips">
             <li>Enemies pour in through the <b>eight enchanted gates</b>. Only they can pass.</li>
             <li>Kills earn <b>🍪 cookies</b>. Quick kills build a <b>combo</b> that multiplies them.</li>
-            <li>Between waves, press <b>B</b> to open the <b>Workshop</b>: new weapons, ammo, upgrades.</li>
+            <li>Between waves, press <b>B</b> to open the <b>Workshop</b>: new weapons, ammo and upgrades. Level a weapon to <b>Lv 5</b> to unlock its signature trick.</li>
+            <li>After wave 3 and every boss, <b>Santa</b> lets you keep one of three <b>gifts</b> for the rest of the run.</li>
+            <li>Clear a wave without taking damage for a <b>double cookie bonus</b>.</li>
             <li><b>Headshots</b> deal extra damage. Golden <b>elite</b> foes always drop a power-up.</li>
             <li>The <b>frozen pond</b> is slippery. Rocket-jumping with the Roman Candle works.</li>
             <li>Every fifth wave brings a <b>boss</b>. Jump to dodge a ground slam.</li>
@@ -161,6 +163,7 @@
     <div id="toasts"></div>
     <div id="intermission" class="hidden">
       <div class="inter-title">Wave <span id="i-wave">1</span> incoming in <b id="i-time">20</b></div>
+      <div class="inter-note" id="i-note"></div>
       <div class="inter-keys"><kbd>B</kbd> Workshop &nbsp; <kbd>N</kbd> Start now</div>
     </div>
     <div id="fps" class="hidden"></div>
@@ -171,6 +174,7 @@
     <div class="panel">
       <h2 id="pause-title">Paused</h2>
       <p id="pause-sub">Click Resume to grab the mouse again.</p>
+      <p class="pause-gifts" id="pause-gifts"></p>
       <button class="btn play" id="btn-resume">Resume</button>
       <div class="row">
         <button class="btn" id="btn-pause-settings">Settings</button>
@@ -185,6 +189,7 @@
     <div class="shop-box">
       <div class="shop-head">
         <h2>🎅 Santa's Workshop</h2>
+        <div class="shop-next" id="shop-next"></div>
         <div class="wallet">🍪 <b id="shop-cookies">0</b></div>
       </div>
       <div class="shop-tabs">
@@ -201,12 +206,22 @@
     </div>
   </div>
 
+  <!-- ============ SANTA'S GIFT ============ -->
+  <div id="gift" class="screen dim hidden">
+    <div class="gift-box">
+      <h2>🎁 Santa's Gift</h2>
+      <p>Wave <span id="gift-wave">3</span> survived. Pick one gift to keep for the rest of the run.</p>
+      <div class="gift-cards" id="gift-cards"></div>
+    </div>
+  </div>
+
   <!-- ============ GAME OVER ============ -->
   <div id="gameover" class="screen dim hidden">
     <div class="panel wide">
       <h2 class="go-title">You've been put on the naughty list</h2>
       <p class="go-sub" id="go-sub"></p>
       <div class="stats" id="go-stats"></div>
+      <p class="go-gifts" id="go-gifts"></p>
       <div class="newbest hidden" id="go-best">★ New personal best! ★</div>
       <div class="row">
         <button class="btn play" id="btn-again">Play Again</button>

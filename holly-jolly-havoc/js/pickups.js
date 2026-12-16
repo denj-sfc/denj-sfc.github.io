@@ -107,7 +107,11 @@ export class Pickups {
   }
   collect(p) {
     const g = this.game, P = g.player, A = g.arsenal;
-    if (p.kind === 'health') { P.heal(30); audio.play('health'); g.hud.toast('+30 Health', 'health'); g.hud.pickupFlash('#ff5a6a'); }
+    if (p.kind === 'health') {
+      const big = g.gifts.has('cocoa'), amt = big ? 60 : 30;
+      P.heal(amt); if (big) P.armor = Math.min(P.maxArmor, P.armor + 15);
+      audio.play('health'); g.hud.toast(`+${amt} Health`, 'health'); g.hud.pickupFlash('#ff5a6a');
+    }
     else if (p.kind === 'ammo') { A.refillAll(0.35); audio.play('pickup'); g.hud.toast('Ammo', 'ammo'); g.hud.pickupFlash('#ffd060'); }
     else if (p.kind === 'armor') { P.armor = Math.min(P.maxArmor, P.armor + 25); audio.play('pickup'); g.hud.toast('+25 Armour', 'armor'); g.hud.pickupFlash('#60ff90'); }
     else if (p.kind === 'grenade') { A.grenades = Math.min(A.maxGrenades, A.grenades + 1); audio.play('pickup'); g.hud.toast('+1 Bauble Bomb', 'armor'); }

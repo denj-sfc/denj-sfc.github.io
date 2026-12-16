@@ -27,11 +27,12 @@ export class Waves {
   params(n) {
     const D = this.diff;
     return {
-      hpMul: D.hp * (1 + 0.11 * (n - 1) + 0.004 * n * n),
-      dmgMul: D.dmg * (1 + 0.04 * (n - 1)),
-      maxAlive: Math.min(32, Math.round(7 + n * 1.5)),
+      // gentle curve: weapon levels and upgrades are meant to keep pace until ~wave 25
+      hpMul: D.hp * (1 + 0.085 * (n - 1) + 0.0028 * n * n),
+      dmgMul: D.dmg * (1 + 0.035 * (n - 1)),
+      maxAlive: Math.min(30, Math.round(7 + n * 1.4)),
       interval: Math.max(0.35, 1.5 - n * 0.06),
-      elite: n >= 5 ? Math.min(0.22, 0.035 * (n - 4)) : 0,
+      elite: n >= 6 ? Math.min(0.2, 0.03 * (n - 5)) : 0,
     };
   }
   startIntermission(t) { this.active = false; this.inter = t; }
@@ -42,7 +43,7 @@ export class Waves {
     this.p = this.params(n);
     this.active = true; this.inter = 0;
     const isBoss = n % 5 === 0;
-    let budget = D.budget * (6 + n * 3.2 + n * n * 0.12) * (isBoss ? 0.45 : 1);
+    let budget = D.budget * (6 + n * 3 + n * n * 0.09) * (isBoss ? 0.45 : 1);
     const pool = Object.entries(TYPES).filter(([, t]) => !t.boss && t.unlock <= n);
     const q = [];
     if (INTRO[n]) {
@@ -61,6 +62,7 @@ export class Waves {
     this.total = q.length;
     this.spawnT = 1.0;
     this.bosses = [];
+    g.onWaveStart(n);
     if (isBoss) {
       const cycle = n / 5;
       const kinds = n >= 20 && n % 10 === 0 ? ['yeti', 'krampus'] : [cycle % 2 === 1 ? 'yeti' : 'krampus'];
@@ -77,6 +79,18 @@ export class Waves {
       audio.play('waveStart');
       audio.music('combat');
     }
+  }
+
+  // one-line heads-up for the intermission screen and the workshop
+  preview(n = this.wave + 1) {
+    if (n % 5 === 0) {
+      const cycle = n / 5;
+      const kinds = n >= 20 && n % 10 === 0 ? ['yeti', 'krampus'] : [cycle % 2 === 1 ? 'yeti' : 'krampus'];
+      return `Boss wave: ${kinds.map((k) => TYPES[k].name).join(' and ')}`;
+    }
+    if (INTRO[n]) return `New threat: ${INTRO[n][0]}`;
+    if (n === 6) return 'Golden elites start appearing';
+    return '';
   }
 
   get alive() { return this.game.enemies.list.length; }
@@ -121,7 +135,7 @@ export class Waves {
     const g = this.game;
     if (!this.active) {
       if (this.inter > 0) {
-        if (!g.shopOpen) this.inter -= dt;
+        if (!g.modal && g.gifts.pendingT <= 0) this.inter -= dt;
         if (this.inter <= 0) this.startWave();
       }
       return;
