@@ -84,12 +84,15 @@ const knit = () => {
 };
 function mittens(g, right, left) {
   const k = knit();
+  // remembered so the third-person model can hide them and put its own hands here
+  g.userData.hands = { right, left };
+  const mitts = g.userData.mitts = [];
   const r = Mk(g, new THREE.SphereGeometry(0.04, 12, 10), k, ...right);
   r.scale.set(1.0, 1.25, 1.15);
-  Mk(g, new THREE.CylinderGeometry(0.036, 0.038, 0.05, 12), mat('felt', { color: 0xffffff }), right[0], right[1] - 0.05, right[2] + 0.035, 0.6);
+  mitts.push(r, Mk(g, new THREE.CylinderGeometry(0.036, 0.038, 0.05, 12), mat('felt', { color: 0xffffff }), right[0], right[1] - 0.05, right[2] + 0.035, 0.6));
   if (left) {
     const l = Mk(g, new THREE.SphereGeometry(0.04, 12, 10), k, ...left); l.scale.set(1.15, 1.0, 1.25);
-    Mk(g, new THREE.CylinderGeometry(0.036, 0.038, 0.05, 12), mat('felt', { color: 0xffffff }), left[0] - 0.02, left[1] - 0.04, left[2] + 0.04, 0.5, 0, 0.5);
+    mitts.push(l, Mk(g, new THREE.CylinderGeometry(0.036, 0.038, 0.05, 12), mat('felt', { color: 0xffffff }), left[0] - 0.02, left[1] - 0.04, left[2] + 0.04, 0.5, 0, 0.5));
   }
 }
 
@@ -181,6 +184,15 @@ function vmCane() {
   return g;
 }
 const BUILDERS = { pistol: vmPistol, flurry: vmFlurry, bauble: vmBauble, candle: vmCandle, icicle: vmIcicle };
+
+// The same gun models for other players' avatars, without the first-person mittens.
+export function worldGun(id) {
+  const vm = (BUILDERS[id] || vmPistol)();
+  for (const m of vm.g.userData.mitts || []) m.visible = false;
+  vm.g.traverse((o) => { if (o.isMesh) o.castShadow = true; });
+  const h = vm.g.userData.hands || {};
+  return { g: vm.g, muzzle: vm.muzzle, right: new THREE.Vector3(...h.right), left: h.left ? new THREE.Vector3(...h.left) : null };
+}
 
 // ------------------------------------------------------------------ arsenal
 const _f = new THREE.Vector3(), _r = new THREE.Vector3(), _u = new THREE.Vector3(), _o = new THREE.Vector3(), _d = new THREE.Vector3(), _c = new THREE.Vector3();

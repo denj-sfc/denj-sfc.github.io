@@ -3,10 +3,9 @@
 // hurt() and push() are forwarded over the network to the real player.
 import * as THREE from 'three';
 import { mat } from './materials.js';
-import { WEAPON_ORDER } from './weapons.js';
+import { WEAPON_ORDER, worldGun } from './weapons.js';
 
 export const TEAM_COLORS = [0x2e9e4f, 0x2f6fd0, 0x9a3fc8, 0xe07a1f];
-const GUN_COLORS = { pistol: 0xd02a3a, flurry: 0xbfe6ff, bauble: 0xd4a73a, candle: 0xe04040, icicle: 0x80e8ff };
 
 function nameSprite(text, color) {
   const c = document.createElement('canvas');
@@ -26,48 +25,86 @@ function nameSprite(text, color) {
   return s;
 }
 
+const GUN_SCALE = 1.45;
+const SHOULDER = [new THREE.Vector3(0.29, 0.36, -0.02), new THREE.Vector3(-0.29, 0.36, -0.02)];
+
 function elf(color) {
   const g = new THREE.Group();
   const tunic = mat('felt', { color });
   const dark = mat('felt', { color: 0x2a2228 });
-  const skin = mat(null, { color: 0xf0c8a8, roughness: 0.7 });
+  const skin = mat(null, { color: 0xf3c9a6, roughness: 0.75 });
   const red = mat('felt', { color: 0xc8162b });
   const white = mat('fur', { color: 0xffffff });
   const gold = mat('gold', { metalness: 0.8, roughness: 0.3 });
+  const ink = mat(null, { color: 0x1a1010, roughness: 0.3 });
+  const M = (parent, geo, m, x = 0, y = 0, z = 0) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); parent.add(o); return o; };
+
+  // body (front is -z)
   const body = new THREE.Group(); body.position.y = 0.85; g.add(body);
-  const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.32, 0.62, 12), tunic); torso.position.y = 0.12; body.add(torso);
-  const belt = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.3, 0.08, 12), dark); belt.position.y = -0.05; body.add(belt);
-  const buckle = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.08, 0.04), gold); buckle.position.set(0, -0.05, -0.3); body.add(buckle);
-  const head = new THREE.Group(); head.position.y = 0.62; body.add(head);
-  head.add(new THREE.Mesh(new THREE.SphereGeometry(0.2, 14, 12), skin));
-  for (const s of [-1, 1]) {
-    const ear = new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.16, 6), skin);
-    ear.position.set(s * 0.2, 0.02, 0); ear.rotation.z = -s * 1.2; head.add(ear);
+  M(body, new THREE.CylinderGeometry(0.22, 0.31, 0.6, 14), tunic, 0, 0.12, 0);
+  M(body, new THREE.TorusGeometry(0.3, 0.045, 8, 18), white, 0, -0.17, 0).rotation.x = Math.PI / 2;
+  M(body, new THREE.CylinderGeometry(0.285, 0.285, 0.07, 14), dark, 0, -0.04, 0);
+  M(body, new THREE.BoxGeometry(0.11, 0.09, 0.04), gold, 0, -0.04, -0.285);
+  for (const y of [0.12, 0.24]) M(body, new THREE.SphereGeometry(0.025, 8, 6), gold, 0, y, -0.26 + (y - 0.12) * 0.22);
+  // jagged elf collar
+  for (let i = 0; i < 10; i++) {
+    const a = (i / 10) * Math.PI * 2;
+    const c = M(body, new THREE.ConeGeometry(0.06, 0.13, 4), red, Math.sin(a) * 0.2, 0.4, Math.cos(a) * 0.2);
+    c.rotation.set(Math.PI + Math.cos(a) * 0.5, 0, -Math.sin(a) * 0.5);
   }
-  const brim = new THREE.Mesh(new THREE.TorusGeometry(0.19, 0.05, 8, 16), white); brim.rotation.x = Math.PI / 2; brim.position.y = 0.12; head.add(brim);
-  const hat = new THREE.Mesh(new THREE.ConeGeometry(0.19, 0.5, 12), red); hat.position.set(0, 0.36, 0.05); hat.rotation.x = 0.35; head.add(hat);
-  const pom = new THREE.Mesh(new THREE.SphereGeometry(0.07, 10, 8), white); pom.position.set(0, 0.6, 0.15); head.add(pom);
+
+  // head
+  const head = new THREE.Group(); head.position.y = 0.66; body.add(head);
+  M(head, new THREE.SphereGeometry(0.2, 18, 14), skin);
+  for (const sx of [-1, 1]) {
+    const ear = M(head, new THREE.ConeGeometry(0.045, 0.18, 6), skin, sx * 0.2, 0.03, 0.01);
+    ear.rotation.z = -sx * 1.25;
+    const eye = M(head, new THREE.SphereGeometry(0.03, 10, 8), ink, sx * 0.07, 0.035, -0.178);
+    eye.scale.set(1, 1.3, 0.6);
+    M(head, new THREE.SphereGeometry(0.009, 6, 4), mat(null, { color: 0xffffff, emissive: 0xffffff, emissiveIntensity: 0.6 }), sx * 0.07 + 0.01, 0.05, -0.195);
+    const cheek = M(head, new THREE.SphereGeometry(0.035, 10, 8), mat(null, { color: 0xf08a8a, roughness: 0.9 }), sx * 0.115, -0.04, -0.15);
+    cheek.scale.set(1, 0.7, 0.45);
+  }
+  M(head, new THREE.SphereGeometry(0.034, 10, 8), mat(null, { color: 0xf0a088, roughness: 0.6 }), 0, -0.01, -0.205);
+  const smile = M(head, new THREE.TorusGeometry(0.045, 0.01, 6, 12, Math.PI), ink, 0, -0.065, -0.183);
+  smile.rotation.set(-0.35, 0, Math.PI);
+  // hat
+  M(head, new THREE.TorusGeometry(0.195, 0.055, 8, 18), white, 0, 0.11, 0).rotation.x = Math.PI / 2;
+  const hat = M(head, new THREE.ConeGeometry(0.2, 0.52, 14), red, 0, 0.35, 0.07); hat.rotation.x = 0.45;
+  const pom = M(head, new THREE.SphereGeometry(0.07, 10, 8), white, 0, 0.56, 0.2);
+
+  // arms: a pivot at each shoulder, aimed at a hand position every frame
   const arms = [];
-  for (const s of [-1, 1]) {
-    const pivot = new THREE.Group(); pivot.position.set(s * 0.3, 0.35, 0); body.add(pivot);
-    const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.06, 0.5, 8), tunic); arm.position.y = -0.22; pivot.add(arm);
-    const mitt = new THREE.Mesh(new THREE.SphereGeometry(0.08, 8, 8), red); mitt.position.y = -0.48; pivot.add(mitt);
-    arms.push(pivot);
+  for (const sh of SHOULDER) {
+    const pivot = new THREE.Group(); pivot.position.copy(sh); body.add(pivot);
+    M(pivot, new THREE.SphereGeometry(0.075, 10, 8), tunic);
+    const arm = M(pivot, new THREE.CylinderGeometry(0.07, 0.06, 1, 8), tunic, 0, -0.25, 0);
+    const cuff = M(pivot, new THREE.CylinderGeometry(0.068, 0.068, 0.05, 8), white, 0, -0.45, 0);
+    const mitt = M(pivot, new THREE.SphereGeometry(0.07, 10, 8), red, 0, -0.5, 0);
+    arms.push({ pivot, arm, cuff, mitt, len: 0.5 });
   }
+
+  // legs
   const legs = [];
-  for (const s of [-1, 1]) {
-    const pivot = new THREE.Group(); pivot.position.set(s * 0.13, 0.82, 0); g.add(pivot);
-    const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.07, 0.72, 8), dark); leg.position.y = -0.38; pivot.add(leg);
-    const boot = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.12, 0.28), mat('felt', { color: 0x5a3018 })); boot.position.set(0, -0.76, -0.06); pivot.add(boot);
+  for (const sx of [-1, 1]) {
+    const pivot = new THREE.Group(); pivot.position.set(sx * 0.13, 0.82, 0); g.add(pivot);
+    M(pivot, new THREE.CylinderGeometry(0.085, 0.07, 0.72, 8), mat('felt', { color: 0xd8d0c8 }), 0, -0.38, 0);
+    for (let i = 0; i < 3; i++) M(pivot, new THREE.CylinderGeometry(0.087 - i * 0.006, 0.085 - i * 0.006, 0.09, 8), red, 0, -0.14 - i * 0.2, 0);
+    const boot = M(pivot, new THREE.BoxGeometry(0.15, 0.13, 0.3), mat('felt', { color: 0x5a3018 }), 0, -0.76, -0.06);
+    const toe = M(pivot, new THREE.ConeGeometry(0.05, 0.1, 8), mat('felt', { color: 0x5a3018 }), 0, -0.7, -0.23);
+    toe.rotation.x = -Math.PI / 2 - 0.9;
+    M(pivot, new THREE.SphereGeometry(0.025, 6, 4), mat('gold', { metalness: 0.8, roughness: 0.3 }), 0, -0.655, -0.255);
+    void boot;
     legs.push(pivot);
   }
-  // gun held out in front with both mittens
-  const gun = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.12, 0.55), new THREE.MeshStandardMaterial({ color: 0xd02a3a, roughness: 0.35 }));
-  gun.position.set(0.08, 0.15, -0.42);
-  body.add(gun);
+
+  // the gun hangs off an aim pivot at chest height so it follows the player's pitch
+  const aim = new THREE.Group(); aim.position.set(0, 0.42, 0); body.add(aim);
   g.traverse((o) => { if (o.isMesh) o.castShadow = true; });
-  return { g, body, head, arms, legs, gun };
+  return { g, body, head, arms, legs, aim, pom };
 }
+
+const _v = new THREE.Vector3(), _down = new THREE.Vector3(0, -1, 0);
 
 export class RemotePlayer {
   constructor(game, id, name, slot) {
@@ -81,6 +118,9 @@ export class RemotePlayer {
     this.reviving = 0; this.onGround = true; this.walk = 0; this.got = false;
     const m = elf(this.color);
     this.m = m;
+    this.guns = {};
+    this.gun = null;
+    this.setGun('pistol');
     this.root = new THREE.Group();
     this.root.add(m.g);
     this.tag = nameSprite(name, this.color);
@@ -131,40 +171,73 @@ export class RemotePlayer {
     this.root.visible = this.got && this.s !== 2;
     this.root.position.copy(this.pos);
     m.g.rotation.y = this.yaw;
+    if (this.weapon !== this.gunId) this.setGun(this.weapon);
+    const now = performance.now() * 0.001;
+    let lean = 0;
     if (this.s === 1) {
-      // downed: slumped on the ground, waving for help
-      m.g.rotation.x = THREE.MathUtils.lerp(m.g.rotation.x, -1.35, Math.min(1, dt * 6));
-      m.g.position.y = 0.25;
-      m.arms[1].rotation.x = -2.6 + Math.sin(performance.now() * 0.008) * 0.4;
-      m.arms[0].rotation.x = 0;
-      m.legs[0].rotation.x = m.legs[1].rotation.x = 0;
-      this.tag.position.y = 1.0;
+      // downed: sitting in the snow, legs out, still holding the pistol up
+      m.g.position.y = THREE.MathUtils.lerp(m.g.position.y, -0.62, Math.min(1, dt * 6));
+      m.legs[0].rotation.x = 1.45 + Math.sin(now * 2) * 0.05; m.legs[1].rotation.x = 1.4;
+      m.body.position.y = 0.85;
+      m.body.rotation.x = 0.25 + Math.sin(now * 1.5) * 0.05;
+      this.tag.position.y = 1.6;
     } else {
-      m.g.rotation.x = THREE.MathUtils.lerp(m.g.rotation.x, 0, Math.min(1, dt * 8));
-      m.g.position.y = 0;
+      m.g.position.y = THREE.MathUtils.lerp(m.g.position.y, 0, Math.min(1, dt * 8));
       this.walk += dt * speed * 1.6;
       const amp = Math.min(1, speed / 5) * (this.onGround ? 1 : 0.3);
       const s = Math.sin(this.walk) * amp;
       m.legs[0].rotation.x = s * 0.8; m.legs[1].rotation.x = -s * 0.8;
+      if (!this.onGround) { m.legs[0].rotation.x = -0.5; m.legs[1].rotation.x = 0.3; }
       m.body.position.y = 0.85 + Math.abs(Math.cos(this.walk)) * 0.05 * amp;
-      // arms hold the gun and follow the aim
-      const aim = -Math.PI / 2 - this.pitch * 0.8;
-      m.arms[0].rotation.x = aim; m.arms[1].rotation.x = aim;
-      m.arms[0].rotation.z = -0.35; m.arms[1].rotation.z = 0.35;
-      m.head.rotation.x = -this.pitch * 0.5;
-      m.gun.rotation.x = this.pitch;
-      m.gun.position.y = 0.15 + this.pitch * 0.25;
-      this.tag.position.y = 2.35;
+      lean = -0.12 * amp;
+      m.body.rotation.x = lean;
+      this.tag.position.y = 2.4;
     }
-    m.gun.material.color.setHex(GUN_COLORS[this.weapon] || 0xd02a3a);
+    // aim: the gun pitches with the view, the head follows a bit
+    m.aim.rotation.x = this.pitch - m.body.rotation.x;
+    m.head.rotation.x = this.pitch * 0.45 - m.body.rotation.x * 0.5;
+    m.pom.position.y = 0.56 + Math.sin(now * 3 + this.walk) * 0.01;
+    this.poseArms();
     // name tags stay readable at range
     const d = this.pos.distanceTo(this.game.camera.position);
     this.tag.scale.set(1.6 * Math.max(1, d / 12), 0.4 * Math.max(1, d / 12), 1);
   }
 
+  setGun(id) {
+    if (!this.guns[id]) {
+      const gun = worldGun(id);
+      gun.g.scale.setScalar(GUN_SCALE);
+      gun.g.position.set(0.17, -0.06, -0.34);
+      this.m.aim.add(gun.g);
+      this.guns[id] = gun;
+    }
+    for (const k in this.guns) this.guns[k].g.visible = k === id;
+    this.gun = this.guns[id];
+    this.gunId = id;
+  }
+
+  // point each arm from its shoulder to its grip on the gun
+  poseArms() {
+    const m = this.m, gun = this.gun;
+    this.root.updateMatrixWorld(true);
+    const grips = [gun.right, gun.left || gun.right.clone().add(new THREE.Vector3(-0.02, 0.0, -0.1))];
+    for (let i = 0; i < 2; i++) {
+      const a = m.arms[i];
+      _v.copy(grips[i]);
+      gun.g.localToWorld(_v);
+      m.body.worldToLocal(_v);
+      _v.sub(a.pivot.position);
+      const len = Math.max(0.2, _v.length());
+      a.pivot.quaternion.setFromUnitVectors(_down, _v.normalize());
+      a.arm.scale.y = len - 0.06; a.arm.position.y = -(len - 0.06) / 2;
+      a.cuff.position.y = -len + 0.07;
+      a.mitt.position.y = -len;
+    }
+  }
+
   muzzle() {
-    const s = Math.sin(this.yaw), c = Math.cos(this.yaw);
-    return new THREE.Vector3(this.pos.x - s * 0.7 + c * 0.08, this.pos.y + 1.0 + this.pitch * 0.4, this.pos.z - c * 0.7 - s * 0.08);
+    if (!this.gun) return this.eye();
+    return this.gun.g.localToWorld(this.gun.muzzle.clone());
   }
 
   dispose() {
