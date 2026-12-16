@@ -57,15 +57,45 @@ function model(kind, power) {
   return g;
 }
 
+let pid = 0;
+const KINDS = ['health', 'ammo', 'armor', 'grenade', 'power'];
+const r2 = (v) => Math.round(v * 100) / 100;
+
+// Online, the host owns every pickup: it spawns them, and a client walking into
+// one asks the host for it so two players can never both collect it.
 export class Pickups {
   constructor(game) { this.game = game; this.list = []; }
-  spawn(kind, pos, power = null) {
+  spawn(kind, pos, power = null, net = null) {
     if (kind === 'power' && !power) { const k = Object.keys(POWERS); power = k[(Math.random() * k.length) | 0]; }
     const m = model(kind, power);
     m.position.copy(pos); m.position.y = 0.6;
     this.game.scene.add(m);
-    const vel = new THREE.Vector3((Math.random() - 0.5) * 3, 4, (Math.random() - 0.5) * 3);
-    this.list.push({ kind, power, m, pos: m.position, vel, life: 25, t: Math.random() * 6, bounce: true });
+    const vel = net ? new THREE.Vector3(net.vx, 4, net.vz) : new THREE.Vector3((Math.random() - 0.5) * 3, 4, (Math.random() - 0.5) * 3);
+    const p = { id: net ? net.id : ++pid, kind, power, m, pos: m.position, vel, life: 25, t: Math.random() * 6, bounce: true };
+    this.list.push(p);
+    if (this.game.isHost) this.game.mp.event(this.netSpawn(p));
+    return p;
+  }
+  netSpawn(p) { return ['pk+', p.id, KINDS.indexOf(p.kind), p.power, r2(p.pos.x), r2(p.pos.z), r2(p.vel.x), r2(p.vel.z), Math.round(p.life)]; }
+  spawnFromNet(ev) {
+    if (this.list.some((p) => p.id === ev[1])) return;
+    const p = this.spawn(KINDS[ev[2]], new THREE.Vector3(ev[4], 0.6, ev[5]), ev[3], { id: ev[1], vx: ev[6], vz: ev[7] });
+    p.life = ev[8] || 25;
+  }
+  // host: a client asked for a pickup
+  grant(id, by) {
+    const i = this.list.findIndex((p) => p.id === id);
+    if (i < 0) return;
+    this.remove(i);
+    this.game.mp.event(['pk-', id, by]);
+  }
+  // client: the host says who got it
+  removeFromNet(id, by) {
+    const i = this.list.findIndex((p) => p.id === id);
+    if (i < 0) return;
+    const p = this.list[i];
+    if (by === this.game.mp.you) this.collect(p);
+    this.remove(i);
   }
   update(dt) {
     const g = this.game, P = g.player;
@@ -80,14 +110,18 @@ export class Pickups {
       } else p.pos.y = 0.6 + Math.sin(p.t * 3) * 0.12;
       p.m.rotation.y += dt * 2;
       if (p.m.userData.ring) p.m.userData.ring.rotation.z += dt * 4;
-      p.m.visible = p.life > 5 || Math.sin(p.t * 20) > 0;
+      p.m.visible = !p.asked && (p.life > 5 || Math.sin(p.t * 20) > 0);
       const dx = P.pos.x - p.pos.x, dz = P.pos.z - p.pos.z, dy = P.pos.y + 0.8 - p.pos.y;
       const d = Math.hypot(dx, dz, dy);
       if (d < magnet && !p.bounce && this.wants(p)) {
         const k = Math.min(1, dt * (8 / Math.max(0.5, d)));
         p.pos.x += dx * k; p.pos.z += dz * k;
       }
-      if (d < 1.2 && this.wants(p)) { this.collect(p); this.remove(i); continue; }
+      if (d < 1.2 && !p.asked && this.wants(p) && !P.dead && !P.downed) {
+        if (g.isClient) { p.asked = true; g.mp.event(['pick', p.id]); continue; }
+        if (g.isHost) g.mp.event(['pk-', p.id, g.mp.you]);
+        this.collect(p); this.remove(i); continue;
+      }
       if (p.life <= 0) this.remove(i);
     }
   }

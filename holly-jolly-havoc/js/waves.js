@@ -21,16 +21,18 @@ export class Waves {
   constructor(game) { this.game = game; this.reset(); }
   reset() {
     this.wave = 0; this.queue = []; this.spawnT = 0; this.active = false;
-    this.inter = 0; this.bosses = [];
+    this.inter = 0; this.bosses = []; this.bossQueue = []; this.netRemaining = 0;
   }
   get diff() { return DIFFICULTY[this.game.difficulty]; }
+  // co-op: more enemies (not tougher ones) for every extra player
   params(n) {
-    const D = this.diff;
+    const D = this.diff, pc = this.game.playerCount();
     return {
+      crowd: 1 + 0.7 * (pc - 1),
       // gentle curve: weapon levels and upgrades are meant to keep pace until ~wave 25
       hpMul: D.hp * (1 + 0.085 * (n - 1) + 0.0028 * n * n),
       dmgMul: D.dmg * (1 + 0.035 * (n - 1)),
-      maxAlive: Math.min(30, Math.round(7 + n * 1.4)),
+      maxAlive: Math.min(30 + 8 * (pc - 1), Math.round((7 + n * 1.4) * (1 + 0.45 * (pc - 1)))),
       interval: Math.max(0.35, 1.5 - n * 0.06),
       elite: n >= 6 ? Math.min(0.2, 0.03 * (n - 5)) : 0,
     };
@@ -38,12 +40,11 @@ export class Waves {
   startIntermission(t) { this.active = false; this.inter = t; }
 
   startWave() {
-    const g = this.game, n = ++this.wave;
+    const g = this.game, n = this.wave + 1;
     const D = this.diff;
     this.p = this.params(n);
-    this.active = true; this.inter = 0;
     const isBoss = n % 5 === 0;
-    let budget = D.budget * (6 + n * 3 + n * n * 0.09) * (isBoss ? 0.45 : 1);
+    let budget = D.budget * (6 + n * 3 + n * n * 0.09) * (isBoss ? 0.45 : 1) * this.p.crowd;
     const pool = Object.entries(TYPES).filter(([, t]) => !t.boss && t.unlock <= n);
     const q = [];
     if (INTRO[n]) {
@@ -61,19 +62,30 @@ export class Waves {
     this.queue = q;
     this.total = q.length;
     this.spawnT = 1.0;
+    this.bossQueue = isBoss ? this.bossKinds(n) : [];
+    this.bossT = 3;
+    this.announce(n);
+    if (g.isHost) { g.mp.event(['wave', n]); g.mp.conn.sys({ sys: 'wave', n }); }
+  }
+
+  bossKinds(n) {
+    const cycle = n / 5;
+    return n >= 20 && n % 10 === 0 ? ['yeti', 'krampus'] : [cycle % 2 === 1 ? 'yeti' : 'krampus'];
+  }
+
+  // banner, music and per-player wave hooks: runs for every player
+  announce(n) {
+    const g = this.game;
+    this.wave = n; this.active = true; this.inter = 0;
     this.bosses = [];
     g.onWaveStart(n);
-    if (isBoss) {
-      const cycle = n / 5;
-      const kinds = n >= 20 && n % 10 === 0 ? ['yeti', 'krampus'] : [cycle % 2 === 1 ? 'yeti' : 'krampus'];
-      this.bossQueue = kinds;
-      this.bossT = 3;
+    if (n % 5 === 0) {
+      const kinds = this.bossKinds(n);
       const B = TYPES[kinds[0]];
       g.hud.banner(`Wave ${n}`, kinds.length > 1 ? 'Both of them. Good luck.' : `Boss: ${B.name}`, 3, true);
       audio.play('boss');
       audio.music('boss');
     } else {
-      this.bossQueue = [];
       const intro = INTRO[n];
       g.hud.banner(`Wave ${n}`, intro ? `New threat: ${intro[0]}. ${intro[1]}` : n === 1 ? 'Defend the village square!' : 'Here they come…', intro ? 3.5 : 2.2);
       audio.play('waveStart');
@@ -94,7 +106,7 @@ export class Waves {
   }
 
   get alive() { return this.game.enemies.list.length; }
-  get remaining() { return this.queue.length + this.alive + (this.bossQueue?.length || 0); }
+  get remaining() { return this.game.isClient ? this.netRemaining : this.queue.length + this.alive + (this.bossQueue?.length || 0); }
 
   pickSpawn(near = null) {
     const P = this.game.player, S = this.game.world.spawns;
@@ -135,7 +147,7 @@ export class Waves {
     const g = this.game;
     if (!this.active) {
       if (this.inter > 0) {
-        if (!g.modal && g.gifts.pendingT <= 0) this.inter -= dt;
+        if (g.mp || (!g.modal && g.gifts.pendingT <= 0)) this.inter -= dt;
         if (this.inter <= 0) this.startWave();
       }
       return;
@@ -146,7 +158,7 @@ export class Waves {
       if (this.bossT <= 0) {
         const key = this.bossQueue.shift();
         const cycle = Math.floor(this.wave / 5);
-        const e = this.spawn(key, this.pickSpawn(), { hpMul: (1 + 0.35 * (cycle - 1)) / this.p.hpMul * this.diff.hp * (1 + 0.04 * this.wave) });
+        const e = this.spawn(key, this.pickSpawn(), { hpMul: (1 + 0.35 * (cycle - 1)) / this.p.hpMul * this.diff.hp * (1 + 0.04 * this.wave) * (1 + 0.6 * (g.playerCount() - 1)) });
         this.bosses.push(e);
         g.hud.bossBar(e);
         audio.play(e.T.voice, { vol: 1.6 });

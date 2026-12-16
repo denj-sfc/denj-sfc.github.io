@@ -347,9 +347,17 @@ function instantiate(typeKey) {
 const tmpV = new THREE.Vector3(), tmpN = { x: 0, z: 0 }, tmpD = { x: 0, z: 0 };
 let uid = 0;
 
+// network encoding of states and status flags
+export const TYPE_KEYS = Object.keys(TYPES);
+export const STATES = ['move', 'attack', 'windup', 'fuse', 'aim', 'charge', 'stunned', 'slam', 'throw', 'vanish', 'lash'];
+const F_ELITE = 1, F_FROZEN = 2, F_SLOW = 4, F_STUN = 8, F_BURN = 16, F_ENRAGED = 32;
+const r2 = (v) => Math.round(v * 100) / 100;
+
 export class Enemy {
-  constructor(game, typeKey, pos, { elite = false, hpMul = 1, dmgMul = 1 } = {}) {
-    this.game = game; this.key = typeKey; this.T = TYPES[typeKey]; this.id = ++uid;
+  // puppet: a client-side copy driven by the host's snapshots (no AI, no authority)
+  constructor(game, typeKey, pos, { elite = false, hpMul = 1, dmgMul = 1, puppet = false, id = 0 } = {}) {
+    this.game = game; this.key = typeKey; this.T = TYPES[typeKey]; this.id = id || ++uid;
+    this.puppet = puppet;
     const T = this.T;
     this.elite = elite;
     this.scale = (T.scale || 1) * (elite ? 1.12 : 1);
@@ -362,10 +370,12 @@ export class Enemy {
     this.knock = new THREE.Vector3();
     this.yaw = Math.atan2(-pos.x, -pos.z);
     this.state = 'move'; this.stateT = 0; this.cd = 1 + Math.random(); this.cd2 = 2 + Math.random() * 2; this.cd3 = 6;
-    this.walk = Math.random() * 10; this.flashT = 0; this.slowT = 0; this.frozenT = 0; this.stunT = 0; this.burnT = 0; this.burnDps = 0;
+    this.walk = Math.random() * 10; this.flashT = 0; this.slowT = 0; this.frozenT = 0; this.stunT = 0; this.burnT = 0; this.burnDps = 0; this.burnBy = 0;
     this.losT = 0; this.hasLos = false; this.stuckT = 0; this.lastPos = this.pos.clone(); this.ghostT = 0;
     this.zig = Math.random() * 10; this.dead = false; this.age = 0;
     this.voiceT = 2 + Math.random() * 6;
+    this.tgt = null; this.tgtT = 0;
+    if (puppet) { this.net = { x: this.pos.x, z: this.pos.z, yaw: this.yaw, aim: null }; this.cd = 0; }
 
     this.root = new THREE.Group();
     this.root.position.copy(this.pos);
@@ -428,30 +438,50 @@ export class Enemy {
     return out.set(this.pos.x + s * h.z, this.pos.y + h.y, this.pos.z + c * h.z);
   }
 
-  ignite(dps, time) {
+  // Effects that every player should see go through here: they run locally and,
+  // on the host, are forwarded to the other players' puppets of this enemy.
+  emit(name, d = null) {
+    EFX[name]?.(this, d);
+    if (this.game.isHost) this.game.mp.event(['efx', this.id, name, d]);
+  }
+
+  ignite(dps, time, by = 0) {
+    if (this.puppet) { this.game.mp.event(['ign', this.id, r2(dps), time]); this.burnT = Math.max(this.burnT, time); return; }
     this.burnDps = Math.max(this.burnT > 0 ? this.burnDps : 0, dps);
     this.burnT = Math.max(this.burnT, time);
+    this.burnBy = by;
+  }
+  freeze(t) {
+    if (this.puppet) this.game.mp.event(['frz', this.id, t]);
+    this.frozenT = Math.max(this.frozenT, t);
   }
 
   hurt(amount, info = {}) {
     if (this.dead) return 0;
-    if (info.weapon && info.weapon !== 'mimic') amount *= this.game.perkDamageMul(this);
-    if (this.stunT > 0) amount *= 1.5;
+    // raw = already scaled by the attacking player's own bonuses (a remote player's hit)
+    if (!info.raw) {
+      if (info.weapon && info.weapon !== 'mimic') amount *= this.game.perkDamageMul(this);
+      if (this.stunT > 0) amount *= 1.5;
+    }
     this.hp -= amount;
     this.flashT = 0.1;
-    if (info.knock && !this.T.boss) {
+    if (info.knock && !this.T.boss && !this.puppet) {
       const k = info.knock / (this.key === 'reindeer' ? 2.5 : this.key === 'nutcracker' ? 2 : 1);
       this.knock.x += info.dir.x * k; this.knock.z += info.dir.z * k;
     }
     if (info.chill) this.slowT = Math.max(this.slowT, info.chill);
-    if (this.bar) {
-      this.bar.visible = true;
-      const f = Math.max(0, this.hp / this.maxHp);
-      this.barFg.scale.x = Math.max(0.001, f);
-      this.barFg.material.color.setHSL(f * 0.33, 0.85, 0.5);
-    }
+    this.updateBar();
+    if (this.puppet) { this.game.mp.hit(this, amount, info); return amount; }
     if (this.hp <= 0) { this.die(info); }
     return amount;
+  }
+
+  updateBar() {
+    if (!this.bar) return;
+    this.bar.visible = this.hp < this.maxHp;
+    const f = Math.max(0, this.hp / this.maxHp);
+    this.barFg.scale.x = Math.max(0.001, f);
+    this.barFg.material.color.setHSL(f * 0.33, 0.85, 0.5);
   }
 
   die(info = {}) {
@@ -465,15 +495,21 @@ export class Enemy {
     g.fx.puff(c, 0xffffff, this.T.boss ? 20 : 6, this.T.boss ? 3 : 1.2);
     if (this.elite) g.fx.sparkle(c, 0xffd040, 20, 6, 0.5);
     audio.play(this.key === 'ginger' ? 'crunch' : 'kill', { pos: this.pos, pitch: this.T.boss ? 0.5 : 0.9 + Math.random() * 0.2 });
-    if (this.key === 'mimic') this.explode(true);
-    g.onEnemyKilled(this, info);
+    if (!this.puppet) {
+      if (this.key === 'mimic') this.explode(true);
+      g.onEnemyKilled(this, info);
+    }
     this.dispose();
   }
+
+  // remove without a death animation (e.g. a mimic that blew itself up)
+  vanish() { this.dead = true; this.dispose(); }
 
   dispose() {
     this.game.scene.remove(this.root);
     if (this.laser) { this.game.scene.remove(this.laser); this.laser.material.dispose(); }
     if (this.bar) { this.bar.children.forEach((m) => m.material.dispose()); }
+    if (this.ring) { this.ring.life = 0; this.ring = null; }
   }
 
   explode(fromDeath = false) {
@@ -483,11 +519,64 @@ export class Enemy {
     if (!fromDeath) { this.dead = true; this.dispose(); g.onEnemyKilled(this, { silent: true, noReward: true }); }
   }
 
-  // ------------------------------------------------------------ per-frame
-  update(dt) {
-    const g = this.game, P = g.player, T = this.T;
+  // ------------------------------------------------------------ network (host side)
+  snapshot() {
+    const f = (this.elite ? F_ELITE : 0) | (this.frozenT > 0 ? F_FROZEN : 0) | (this.slowT > 0 ? F_SLOW : 0) | (this.stunT > 0 ? F_STUN : 0) | (this.burnT > 0 ? F_BURN : 0) | (this.enraged ? F_ENRAGED : 0);
+    const s = [this.id, TYPE_KEYS.indexOf(this.key), r2(this.pos.x), r2(this.pos.z), r2(this.yaw), Math.ceil(this.hp), Math.ceil(this.maxHp), STATES.indexOf(this.state), r2(Math.max(0, this.stateT)), f];
+    if (this.state === 'aim' && this.aimPt) s.push([r2(this.aimPt.x), r2(this.aimPt.y), r2(this.aimPt.z)]);
+    return s;
+  }
+
+  // ------------------------------------------------------------ network (client side)
+  applyNet(s) {
+    const n = this.net;
+    n.x = s[2]; n.z = s[3]; n.yaw = s[4];
+    // keep our own predicted damage unless the host reports less health
+    this.hp = Math.min(this.hp, s[5]);
+    if (s[5] > this.hp + 1 || this.maxHp !== s[6]) this.hp = s[5];
+    this.maxHp = s[6];
+    const st = STATES[s[7]] || 'move';
+    if (st !== this.state) { this.state = st; this.stateT = s[8]; }
+    else if (Math.abs(this.stateT - s[8]) > 0.2) this.stateT = s[8];
+    const f = s[9];
+    this.frozenT = f & F_FROZEN ? 0.25 : 0;
+    this.slowT = f & F_SLOW ? 0.25 : 0;
+    this.stunT = f & F_STUN ? 0.25 : 0;
+    this.burnT = f & F_BURN ? 0.25 : 0;
+    this.enraged = !!(f & F_ENRAGED);
+    n.aim = s[10] || null;
+    this.updateBar();
+  }
+
+  updatePuppet(dt) {
     this.age += dt;
-    // materials: flash / chill / freeze / elite tint
+    this.visuals(dt);
+    const n = this.net, ox = this.pos.x, oz = this.pos.z;
+    if (Math.hypot(n.x - ox, n.z - oz) > 6) { this.pos.x = n.x; this.pos.z = n.z; }
+    else {
+      const k = Math.min(1, dt * 12);
+      this.pos.x += (n.x - ox) * k; this.pos.z += (n.z - oz) * k;
+    }
+    let dy = n.yaw - this.yaw;
+    while (dy > Math.PI) dy -= Math.PI * 2;
+    while (dy < -Math.PI) dy += Math.PI * 2;
+    this.yaw += dy * Math.min(1, dt * 12);
+    const v = Math.hypot(this.pos.x - ox, this.pos.z - oz) / Math.max(dt, 1e-3);
+    this.vel.set((this.pos.x - ox) / Math.max(dt, 1e-3), 0, (this.pos.z - oz) / Math.max(dt, 1e-3));
+    this.stateT -= dt;
+    if (this.laser) {
+      if (this.state === 'aim' && n.aim) { this.aimPt.lerp(tmpV.set(n.aim[0], n.aim[1], n.aim[2]), Math.min(1, dt * 10)); this.drawLaser(); }
+      else this.laser.visible = false;
+    }
+    this.model.rotation.y = this.yaw;
+    this.root.position.copy(this.pos);
+    this.animate(dt, this.frozenT > 0 ? 0 : v);
+  }
+
+  // ------------------------------------------------------------ per-frame
+  // tints, bars, idle effects and voices: shared by real enemies and puppets
+  visuals(dt) {
+    const g = this.game, T = this.T;
     this.flashT -= dt;
     const tint = this.flashT > 0 ? 0xffffff : this.frozenT > 0 ? 0x2a7fff : this.slowT > 0 ? 0x1a4f9f : this.elite ? 0x6a4a00 : null;
     const ti = this.flashT > 0 ? 0.9 : this.frozenT > 0 ? 0.8 : 0.5;
@@ -498,11 +587,29 @@ export class Enemy {
     }
     if (this.eliteStar) { this.eliteStar.rotation.y += dt * 3; this.eliteStar.position.y = T.height * this.scale + 0.3 + Math.sin(this.age * 4) * 0.1; }
     if (this.bar) this.bar.quaternion.copy(g.camera.quaternion);
+    if (this.burnT > 0 && Math.random() < dt * 14) g.fx.burst(this.center, { count: 1, color: Math.random() < 0.5 ? 0xff8020 : 0xffd040, speed: 1.5, size: 0.25, life: 0.45, glow: true, gravity: -3 });
+    if (this.frozenT > 0) return;
+    if (this.key === 'reindeer') {
+      if (this.state === 'stunned' && Math.random() < dt * 6) g.fx.sparkle(this.center.clone().setY(this.pos.y + 2.3 * this.scale), 0xffe060, 1, 1.5, 0.3);
+      if (this.state === 'windup' && Math.random() < dt * 10) g.fx.puff(this.center, 0xffffff, 1, 0.5, 0.5);
+      if (this.state === 'charge' && Math.random() < dt * 20) g.fx.burst(this.pos.clone().setY(0.2), { count: 2, color: 0xf2f6ff, speed: 2, size: 0.18, life: 0.5 });
+    }
+    this.voiceT -= dt;
+    if (this.voiceT <= 0) {
+      this.voiceT = 4 + Math.random() * 6;
+      if (this.pos.distanceTo(g.player.pos) < 25) audio.play(T.voice, { pos: this.pos, vol: T.boss ? 1 : 0.4, pitch: 0.85 + Math.random() * 0.3 });
+    }
+  }
+
+  update(dt) {
+    if (this.puppet) return this.updatePuppet(dt);
+    const g = this.game, T = this.T;
+    this.age += dt;
+    this.visuals(dt);
 
     if (this.burnT > 0) {
       this.burnT -= dt;
-      if (Math.random() < dt * 14) g.fx.burst(this.center, { count: 1, color: Math.random() < 0.5 ? 0xff8020 : 0xffd040, speed: 1.5, size: 0.25, life: 0.45, glow: true, gravity: -3 });
-      this.hurt(this.burnDps * dt, { weapon: 'bauble', burn: true });
+      this.hurt(this.burnDps * dt, { weapon: 'bauble', burn: true, by: this.burnBy, raw: !!this.burnBy });
       if (this.dead) return;
     }
     if (this.frozenT > 0) { this.frozenT -= dt; this.root.position.copy(this.pos); return; }
@@ -510,6 +617,20 @@ export class Enemy {
     this.slowT -= dt;
     const slow = this.slowT > 0 ? 0.6 : 1;
 
+    // chase the nearest player who is still on their feet
+    this.tgtT -= dt;
+    if (this.tgtT <= 0 || !this.tgt || !this.tgt.alive) {
+      this.tgtT = 0.6 + Math.random() * 0.5;
+      this.tgt = g.pickTarget(this.pos, this.tgt);
+    }
+    const P = this.tgt;
+    if (!P) {
+      // nobody left standing: mill about
+      this.vel.multiplyScalar(Math.max(0, 1 - dt * 4));
+      this.root.position.copy(this.pos);
+      this.animate(dt, 0);
+      return;
+    }
     const dx = P.pos.x - this.pos.x, dz = P.pos.z - this.pos.z;
     const dist = Math.hypot(dx, dz);
     this.toP = { x: dx / (dist || 1), z: dz / (dist || 1), d: dist };
@@ -518,13 +639,11 @@ export class Enemy {
       this.losT = 0.2 + Math.random() * 0.15;
       this.hasLos = dist < 40 && g.nav.los(this.pos.x, this.pos.z, P.pos.x, P.pos.z);
     }
-    this.voiceT -= dt;
-    if (this.voiceT <= 0 && dist < 25) { this.voiceT = 4 + Math.random() * 6; audio.play(T.voice, { pos: this.pos, vol: T.boss ? 1 : 0.4, pitch: 0.85 + Math.random() * 0.3 }); }
 
     this.cd -= dt; this.cd2 -= dt; this.cd3 -= dt;
     this.stateT -= dt;
     const want = { x: 0, z: 0, speed: 0, face: null };
-    AI[this.key === 'lobber' ? 'lobber' : AI[this.key] ? this.key : 'melee'].call(this, dt, want, dist);
+    AI[this.key === 'lobber' ? 'lobber' : AI[this.key] ? this.key : 'melee'].call(this, dt, want, dist, P);
 
     // steering
     const sp = want.speed * slow;
@@ -564,7 +683,7 @@ export class Enemy {
     this.animate(dt, Math.hypot(this.vel.x, this.vel.z));
   }
 
-  // move towards the player using direct steering when visible, the flow field otherwise
+  // move towards the target using direct steering when visible, the flow field otherwise
   seek(want, speed, dist) {
     const g = this.game;
     if (this.hasLos || dist < 2.5) { want.x = this.toP.x; want.z = this.toP.z; }
@@ -573,9 +692,21 @@ export class Enemy {
     want.speed = speed;
   }
 
-  meleeCheck(dist) {
-    const P = this.game.player;
-    return dist < this.T.reach * this.scale + this.radius + P.radius && P.pos.y < this.pos.y + 1.9 * this.scale;
+  meleeCheck(dist, P = this.tgt) {
+    return !!P && dist < this.T.reach * this.scale + this.radius + P.radius && P.pos.y < this.pos.y + 1.9 * this.scale;
+  }
+
+  drawLaser() {
+    const m = this.muzzleWorld();
+    const L = this.laser;
+    L.visible = true;
+    L.position.copy(m); L.lookAt(this.aimPt);
+    const len = m.distanceTo(this.aimPt) + 6;
+    const k = 1 - Math.max(0, this.stateT) / 1.2;
+    const w = 0.02 + k * 0.05;
+    L.scale.set(w, w, len);
+    L.material.opacity = 0.35 + k * 0.6;
+    return m;
   }
 
   animate(dt, v) {
@@ -620,6 +751,7 @@ export class Enemy {
       p.legs[0].rotation.x = s * 0.5; p.legs[1].rotation.x = -s * 0.5;
       p.body.rotation.z = s * 0.06;
       p.body.position.y = Math.abs(s) * 0.12;
+      p.boulder.visible = this.state === 'throw';
       if (this.state === 'slam') {
         const t = 1 - Math.max(0, this.stateT) / 1.1;
         p.arms[0].rotation.x = p.arms[1].rotation.x = -2.8 * Math.min(1, t * 1.5);
@@ -645,21 +777,92 @@ export class Enemy {
   onChargeBlocked() {
     this.state = 'stunned'; this.stateT = 1.8; this.stunT = 1.8;
     this.vel.set(0, 0, 0);
-    audio.play('stomp', { pos: this.pos });
-    this.game.fx.burst(this.center, { count: 14, color: 0xf2f6ff, speed: 5, size: 0.2 });
-    this.game.shake(0.25, this.pos);
+    this.emit('blocked');
   }
 }
 
-// ------------------------------------------------------------------ behaviours (this = Enemy)
+// ------------------------------------------------------------------ shared effects (this runs on every player's screen)
+const v3 = (a) => new THREE.Vector3(a[0], a[1], a[2]);
+const EFX = {
+  swing(e) { audio.play('melee', { pos: e.pos, vol: 0.6 }); },
+  throw(e, d) { audio.play('throw', { pos: e.pos, pitch: d || 1 }); },
+  fuse(e) { audio.play('fuse', { pos: e.pos }); },
+  aim(e) { audio.play('aim', { pos: e.pos, vol: 0.8 }); },
+  musket(e, d) {
+    const g = e.game, m = v3(d), end = v3(d.slice(3));
+    if (e.laser) e.laser.visible = false;
+    g.fx.tracer(m, end, 0xff6040, 0.06, 0.12);
+    g.fx.burst(m, { count: 6, color: 0xffc060, speed: 3, size: 0.2, glow: true, shape: SHAPE.SPARK, life: 0.3 });
+    g.fx.puff(m, 0xbbbbbb, 3, 0.5);
+    audio.play('musket', { pos: e.pos });
+  },
+  snort(e) { audio.play('snort', { pos: e.pos }); },
+  stomp(e) { audio.play('stomp', { pos: e.pos }); },
+  blocked(e) {
+    audio.play('stomp', { pos: e.pos });
+    e.game.fx.burst(e.center, { count: 14, color: 0xf2f6ff, speed: 5, size: 0.2 });
+    e.game.shake(0.25, e.pos);
+  },
+  enrage(e) {
+    const g = e.game;
+    if (e.key === 'yeti') {
+      audio.play('roar', { pos: e.pos, vol: 1.5, pitch: 0.8 });
+      g.hud.banner('THE ABOMINABLE IS ENRAGED!', 'Reinforcements incoming', 2.5);
+      g.shake(0.6);
+    } else {
+      audio.play('laugh', { pos: e.pos, vol: 1.6 });
+      g.hud.banner('KRAMPUS IS FURIOUS!', 'He moves faster now', 2.5);
+    }
+  },
+  slamWarn(e) {
+    if (e.ring) e.ring.life = 0;
+    e.ring = e.game.fx.ring(e.pos, 7.5, 0xff3040, 1.1, { grow: false, telegraph: true, opacity: 0.9 });
+    audio.play('slamWarn', { pos: e.pos });
+  },
+  slam(e) {
+    const g = e.game;
+    g.fx.ring(e.pos, 7.5, 0xa0e0ff, 0.5);
+    g.fx.burst(e.pos.clone().setY(0.3), { count: 50, color: 0xf2f6ff, speed: 12, size: 0.3, life: 1 });
+    g.fx.puff(e.pos.clone().setY(0.5), 0xffffff, 16, 3, 1.2);
+    g.shake(0.9, e.pos);
+    audio.play('stomp', { pos: e.pos, vol: 2 });
+    audio.play('explode', { pos: e.pos, vol: 0.6 });
+    if (e.ring) { e.ring.life = 0; e.ring = null; }
+  },
+  vanish(e) {
+    e.game.fx.puff(e.center, 0x302030, 18, 2.4, 1.2);
+    audio.play('teleport', { pos: e.pos });
+  },
+  appear(e, d) {
+    if (d) { e.pos.set(d[0], 0, d[1]); if (e.net) { e.net.x = d[0]; e.net.z = d[1]; } e.state = 'move'; e.model.visible = true; }
+    e.game.fx.puff(e.center, 0x302030, 18, 2.4, 1.2);
+    e.game.fx.sparkle(e.center, 0xff3020, 12, 4, 0.4);
+    audio.play('teleport', { pos: e.pos });
+  },
+  lashWarn(e, d) {
+    const a = e.pos.clone().setY(0.1), b = a.clone().add(new THREE.Vector3(d[0], 0, d[1]).multiplyScalar(13));
+    e.game.fx.tracer(a, b, 0xff2030, 0.3, 0.75);
+  },
+  lash(e, d) {
+    const g = e.game;
+    const a = e.pos.clone().setY(1.2), b = a.clone().add(new THREE.Vector3(d[0], 0, d[1]).multiplyScalar(13));
+    g.fx.tracer(a, b, 0xc0c0d0, 0.12, 0.25);
+    for (let i = 0; i < 10; i++) g.fx.sparkle(a.clone().lerp(b, i / 10), 0xffffff, 1, 2, 0.3);
+    audio.play('chain', { pos: e.pos });
+  },
+  laugh(e) { audio.play('laugh', { pos: e.pos, vol: 1.3 }); },
+};
+export function enemyFx(e, name, d) { EFX[name]?.(e, d); }
+
+// ------------------------------------------------------------------ behaviours (this = Enemy, P = its target)
 const AI = {
-  melee(dt, want, dist) {
+  melee(dt, want, dist, P) {
     const T = this.T;
     if (this.state === 'attack') {
       want.face = this.toP;
       if (this.stateT <= 0) {
-        if (this.meleeCheck(dist + 0.3)) this.game.player.hurt(T.dmg * this.dmgMul, this.pos, 4);
-        audio.play('melee', { pos: this.pos, vol: 0.6 });
+        if (this.meleeCheck(dist + 0.3)) P.hurt(T.dmg * this.dmgMul, this.pos, 4);
+        this.emit('swing');
         this.state = 'move'; this.cd = T.atkCd;
       }
       return;
@@ -677,8 +880,8 @@ const AI = {
     if (this.meleeCheck(dist)) want.speed = 0;
   },
 
-  lobber(dt, want, dist) {
-    const g = this.game, P = g.player;
+  lobber(dt, want, dist, P) {
+    const g = this.game;
     if (this.state === 'windup') {
       want.face = this.toP;
       if (this.stateT <= 0) {
@@ -689,12 +892,12 @@ const AI = {
         const flight = Math.max(0.7, Math.min(1.6, dist / 15));
         const v = target.sub(hand).divideScalar(flight); v.y += 0.5 * 18 * flight;
         g.projectiles.spawn('snowball', hand, v, { owner: 'enemy', dmg: this.T.dmg * this.dmgMul });
-        audio.play('throw', { pos: this.pos });
+        this.emit('throw');
       }
       return;
     }
-    if (this.meleeCheck(dist) && this.cd <= 0) { AI.melee.call(this, dt, want, dist); return; }
-    if (this.state === 'attack') { AI.melee.call(this, dt, want, dist); return; }
+    if (this.meleeCheck(dist) && this.cd <= 0) { AI.melee.call(this, dt, want, dist, P); return; }
+    if (this.state === 'attack') { AI.melee.call(this, dt, want, dist, P); return; }
     if (dist > 22 || !this.hasLos) this.seek(want, this.speed, dist);
     else if (dist < 10) { want.x = -this.toP.x; want.z = -this.toP.z; want.speed = this.speed * 0.8; want.face = this.toP; }
     else {
@@ -711,43 +914,36 @@ const AI = {
       return;
     }
     this.seek(want, this.speed, dist);
-    if (dist < 2.1) { this.state = 'fuse'; this.stateT = 0.45; audio.play('fuse', { pos: this.pos }); }
+    if (dist < 2.1) { this.state = 'fuse'; this.stateT = 0.45; this.emit('fuse'); }
   },
 
-  nutcracker(dt, want, dist) {
-    const g = this.game, P = g.player;
+  nutcracker(dt, want, dist, P) {
+    const g = this.game;
     if (this.state === 'aim') {
       want.face = this.toP;
       const eye = P.eye();
       eye.y -= 0.35;
       this.aimPt.lerp(eye, Math.min(1, dt * 3.2));
-      const m = this.muzzleWorld();
-      const L = this.laser;
-      L.visible = true;
-      L.position.copy(m); L.lookAt(this.aimPt);
-      const len = m.distanceTo(this.aimPt) + 6;
-      const w = 0.02 + (1 - Math.max(0, this.stateT) / 1.2) * 0.05;
-      L.scale.set(w, w, len);
-      L.material.opacity = 0.35 + (1 - this.stateT / 1.2) * 0.6;
+      const m = this.drawLaser();
       if (this.stateT <= 0) {
-        L.visible = false;
+        this.laser.visible = false;
         this.state = 'move'; this.cd = 2.2 + Math.random();
         const dir = this.aimPt.clone().sub(m).normalize();
         const end = m.clone().addScaledVector(dir, 60);
         const wh = rayWorld(g.world, m.x, m.y, m.z, dir.x, dir.y, dir.z, 60);
         if (wh) end.copy(m).addScaledVector(dir, wh.t);
-        const pe = P.eye();
-        const d2 = distToSegment2(pe.x, pe.y - 0.5, pe.z, m.x, m.y, m.z, end.x, end.y, end.z);
-        const d2b = distToSegment2(pe.x, pe.y, pe.z, m.x, m.y, m.z, end.x, end.y, end.z);
-        if (Math.min(d2, d2b) < 0.6 * 0.6) P.hurt(this.T.dmg * this.dmgMul, this.pos, 2);
-        g.fx.tracer(m, end, 0xff6040, 0.06, 0.12);
-        g.fx.burst(m, { count: 6, color: 0xffc060, speed: 3, size: 0.2, glow: true, shape: SHAPE.SPARK, life: 0.3 });
-        g.fx.puff(m, 0xbbbbbb, 3, 0.5);
-        audio.play('musket', { pos: this.pos });
+        // anyone standing in the line of fire gets hit, not just the target
+        for (const T of g.targets()) {
+          const pe = T.eye();
+          const d2 = distToSegment2(pe.x, pe.y - 0.5, pe.z, m.x, m.y, m.z, end.x, end.y, end.z);
+          const d2b = distToSegment2(pe.x, pe.y, pe.z, m.x, m.y, m.z, end.x, end.y, end.z);
+          if (Math.min(d2, d2b) < 0.6 * 0.6) T.hurt(this.T.dmg * this.dmgMul, this.pos, 2);
+        }
+        this.emit('musket', [r2(m.x), r2(m.y), r2(m.z), r2(end.x), r2(end.y), r2(end.z)]);
       }
       return;
     }
-    if (this.state === 'attack' || (this.meleeCheck(dist) && this.cd <= 0)) { AI.melee.call(this, dt, want, dist); return; }
+    if (this.state === 'attack' || (this.meleeCheck(dist) && this.cd <= 0)) { AI.melee.call(this, dt, want, dist, P); return; }
     this.seek(want, this.speed, dist);
     if (this.cd <= 0 && dist < 34 && dist > 4) {
       const m = this.muzzleWorld(), e = P.eye();
@@ -755,59 +951,57 @@ const AI = {
       if (!rayWorld(g.world, m.x, m.y, m.z, d.x, d.y, d.z, L)) {
         this.state = 'aim'; this.stateT = 1.2;
         this.aimPt.copy(e).add(new THREE.Vector3((Math.random() - 0.5) * 3, -1, (Math.random() - 0.5) * 3));
-        audio.play('aim', { pos: this.pos, vol: 0.8 });
+        this.emit('aim');
       } else this.cd = 0.5;
     }
   },
 
-  reindeer(dt, want, dist) {
-    const g = this.game, P = g.player;
+  reindeer(dt, want, dist, P) {
+    const g = this.game;
     if (this.state === 'stunned') {
       want.speed = 0;
-      if (Math.random() < dt * 6) g.fx.sparkle(this.center.clone().setY(this.pos.y + 2.3 * this.scale), 0xffe060, 1, 1.5, 0.3);
       if (this.stateT <= 0) { this.state = 'move'; this.cd2 = 2; }
       return;
     }
     if (this.state === 'windup') {
       want.speed = 0; want.face = this.toP;
-      if (Math.random() < dt * 10) g.fx.puff(this.center, 0xffffff, 1, 0.5, 0.5);
       if (this.stateT <= 0) {
         this.state = 'charge'; this.stateT = 1.5;
         this.chargeDir = { x: this.toP.x, z: this.toP.z };
-        this.hitPlayer = false;
+        this.trampled = new Set();
       }
       return;
     }
     if (this.state === 'charge') {
       want.x = this.chargeDir.x; want.z = this.chargeDir.z; want.speed = 17; want.face = this.chargeDir;
-      if (Math.random() < dt * 20) g.fx.burst(this.pos.clone().setY(0.2), { count: 2, color: 0xf2f6ff, speed: 2, size: 0.18, life: 0.5 });
-      if (!this.hitPlayer && dist < this.radius + P.radius + 0.7 && P.pos.y < 2.0) {
-        this.hitPlayer = true;
-        P.hurt(this.T.dmg * this.dmgMul, this.pos, 0);
-        P.vel.x += this.chargeDir.x * 14; P.vel.z += this.chargeDir.z * 14; P.vel.y += 5;
-        g.shake(0.5);
-        audio.play('stomp', { pos: this.pos });
+      for (const T of g.targets()) {
+        if (this.trampled.has(T)) continue;
+        const d = Math.hypot(T.pos.x - this.pos.x, T.pos.z - this.pos.z);
+        if (d < this.radius + T.radius + 0.7 && T.pos.y < 2.0) {
+          this.trampled.add(T);
+          T.hurt(this.T.dmg * this.dmgMul, this.pos, 0, { shake: 0.5 });
+          T.push(this.chargeDir.x * 14, 5, this.chargeDir.z * 14);
+          this.emit('stomp');
+        }
       }
       if (this.stateT <= 0) { this.state = 'move'; this.cd2 = 2.5 + Math.random() * 2; }
       return;
     }
-    if (this.state === 'attack' || (this.meleeCheck(dist) && this.cd <= 0)) { AI.melee.call(this, dt, want, dist); return; }
+    if (this.state === 'attack' || (this.meleeCheck(dist) && this.cd <= 0)) { AI.melee.call(this, dt, want, dist, P); return; }
     this.seek(want, this.speed, dist);
     if (this.cd2 <= 0 && this.hasLos && dist < 22 && dist > 5) {
       this.state = 'windup'; this.stateT = 0.9;
-      audio.play('snort', { pos: this.pos });
+      this.emit('snort');
     }
   },
 
-  yeti(dt, want, dist) {
-    const g = this.game, P = g.player;
+  yeti(dt, want, dist, P) {
+    const g = this.game;
     const enraged = this.hp < this.maxHp * 0.5;
     if (enraged && !this.enraged) {
       this.enraged = true;
-      audio.play('roar', { pos: this.pos, vol: 1.5, pitch: 0.8 });
-      g.hud.banner('THE ABOMINABLE IS ENRAGED!', 'Reinforcements incoming', 2.5);
-      g.waves.summon('frostling', 4);
-      g.shake(0.6);
+      this.emit('enrage');
+      g.waves.summon('frostling', 4 + (g.playerCount() - 1) * 2);
     }
     const sp = this.speed * (enraged ? 1.35 : 1);
     if (this.state === 'slam') {
@@ -815,58 +1009,52 @@ const AI = {
       if (this.stateT <= 0) {
         this.state = 'move'; this.cd = 2.2;
         const R = 7.5;
-        g.fx.ring(this.pos, R, 0xa0e0ff, 0.5);
-        g.fx.burst(this.pos.clone().setY(0.3), { count: 50, color: 0xf2f6ff, speed: 12, size: 0.3, life: 1 });
-        g.fx.puff(this.pos.clone().setY(0.5), 0xffffff, 16, 3, 1.2);
-        g.shake(0.9, this.pos);
-        audio.play('stomp', { pos: this.pos, vol: 2 });
-        audio.play('explode', { pos: this.pos, vol: 0.6 });
-        if (this.ring) { this.ring.life = 0; this.ring = null; }
-        if (dist < R && P.onGround) {
-          P.hurt(30 * this.dmgMul, this.pos, 0);
-          P.vel.x += this.toP.x * 10; P.vel.z += this.toP.z * 10; P.vel.y += 7;
+        this.emit('slam');
+        for (const T of g.targets()) {
+          const d = Math.hypot(T.pos.x - this.pos.x, T.pos.z - this.pos.z);
+          if (d < R && T.onGround) {
+            const nx = (T.pos.x - this.pos.x) / (d || 1), nz = (T.pos.z - this.pos.z) / (d || 1);
+            T.hurt(30 * this.dmgMul, this.pos, 0);
+            T.push(nx * 10, 7, nz * 10);
+          }
         }
       }
       return;
     }
     if (this.state === 'throw') {
       want.speed = 0; want.face = this.toP;
-      this.parts.boulder.visible = true;
       if (this.stateT <= 0) {
-        this.parts.boulder.visible = false;
         this.state = 'move'; this.cd2 = enraged ? 2.6 : 3.8;
         const hand = this.pos.clone(); hand.y += 4.2;
         const target = P.pos.clone().addScaledVector(P.vel, 0.6);
         const flight = Math.max(0.9, Math.min(1.8, dist / 14));
         const v = target.sub(hand).divideScalar(flight); v.y += 0.5 * 18 * flight;
         g.projectiles.spawn('boulder', hand, v, { owner: 'enemy', dmg: 26 * this.dmgMul });
-        audio.play('throw', { pos: this.pos, pitch: 0.5 });
+        this.emit('throw', 0.5);
       }
       return;
     }
-    if (this.state === 'attack') { AI.melee.call(this, dt, want, dist); return; }
+    if (this.state === 'attack') { AI.melee.call(this, dt, want, dist, P); return; }
     this.seek(want, sp, dist);
     if (dist < 6 && this.cd <= 0) {
       this.state = 'slam'; this.stateT = 1.1;
-      this.ring = g.fx.ring(this.pos, 7.5, 0xff3040, 1.1, { grow: false, telegraph: true, opacity: 0.9 });
-      audio.play('slamWarn', { pos: this.pos });
+      this.emit('slamWarn');
     } else if (dist > 9 && this.cd2 <= 0 && this.hasLos) {
       this.state = 'throw'; this.stateT = 0.8;
     }
   },
 
-  krampus(dt, want, dist) {
-    const g = this.game, P = g.player;
+  krampus(dt, want, dist, P) {
+    const g = this.game;
     const enraged = this.hp < this.maxHp * 0.5;
     if (enraged && !this.enraged) {
       this.enraged = true;
-      audio.play('laugh', { pos: this.pos, vol: 1.6 });
-      g.hud.banner('KRAMPUS IS FURIOUS!', 'He moves faster now', 2.5);
+      this.emit('enrage');
     }
     if (this.state === 'vanish') {
       want.speed = 0;
       if (this.stateT <= 0) {
-        // reappear somewhere near (but not on top of) the player
+        // reappear somewhere near (but not on top of) the target
         for (let i = 0; i < 20; i++) {
           const a = Math.random() * Math.PI * 2, r = 9 + Math.random() * 6;
           const x = P.pos.x + Math.cos(a) * r, z = P.pos.z + Math.sin(a) * r;
@@ -875,9 +1063,7 @@ const AI = {
           this.pos.set(x, 0, z); break;
         }
         this.state = 'move'; this.cd3 = enraged ? 4.5 : 7;
-        g.fx.puff(this.center, 0x302030, 18, 2.4, 1.2);
-        g.fx.sparkle(this.center, 0xff3020, 12, 4, 0.4);
-        audio.play('teleport', { pos: this.pos });
+        this.emit('appear', [r2(this.pos.x), r2(this.pos.z)]);
       }
       return;
     }
@@ -886,34 +1072,30 @@ const AI = {
       if (this.stateT <= 0) {
         this.state = 'move'; this.cd = enraged ? 1.6 : 2.4;
         const a = this.pos.clone().setY(1.2), b = a.clone().add(new THREE.Vector3(this.lashDir.x, 0, this.lashDir.z).multiplyScalar(13));
-        g.fx.tracer(a, b, 0xc0c0d0, 0.12, 0.25);
-        for (let i = 0; i < 10; i++) g.fx.sparkle(a.clone().lerp(b, i / 10), 0xffffff, 1, 2, 0.3);
-        audio.play('chain', { pos: this.pos });
-        const pe = P.pos;
-        if (distToSegment2(pe.x, 1.2, pe.z, a.x, 1.2, a.z, b.x, 1.2, b.z) < 1.3 * 1.3 && pe.y < 2.5) P.hurt(22 * this.dmgMul, this.pos, 6);
-        if (this.lashTele) { this.lashTele.life = 0; }
+        this.emit('lash', [r2(this.lashDir.x), r2(this.lashDir.z)]);
+        for (const T of g.targets()) {
+          const pe = T.pos;
+          if (distToSegment2(pe.x, 1.2, pe.z, a.x, 1.2, a.z, b.x, 1.2, b.z) < 1.3 * 1.3 && pe.y < 2.5) T.hurt(22 * this.dmgMul, this.pos, 6);
+        }
       }
       return;
     }
-    if (this.state === 'attack') { AI.melee.call(this, dt, want, dist); return; }
+    if (this.state === 'attack') { AI.melee.call(this, dt, want, dist, P); return; }
     this.seek(want, this.speed * (enraged ? 1.25 : 1), dist);
     if (this.cd3 <= 0 || dist > 28) {
       this.state = 'vanish'; this.stateT = 0.7;
-      g.fx.puff(this.center, 0x302030, 18, 2.4, 1.2);
-      audio.play('teleport', { pos: this.pos });
+      this.emit('vanish');
       return;
     }
     if (this.cd2 <= 0) {
       this.cd2 = enraged ? 8 : 11;
-      audio.play('laugh', { pos: this.pos, vol: 1.3 });
-      g.waves.summon('ginger', enraged ? 4 : 3, this.pos);
+      this.emit('laugh');
+      g.waves.summon('ginger', (enraged ? 4 : 3) + (g.playerCount() - 1), this.pos);
     }
     if (dist < 12 && dist > 3 && this.cd <= 0 && this.hasLos) {
       this.state = 'lash'; this.stateT = 0.75;
       this.lashDir = { x: this.toP.x, z: this.toP.z };
-      const a = this.pos.clone().setY(0.1), b = a.clone().add(new THREE.Vector3(this.lashDir.x, 0, this.lashDir.z).multiplyScalar(13));
-      this.lashTele = { life: 0.75 };
-      g.fx.tracer(a, b, 0xff2030, 0.3, 0.75);
+      this.emit('lashWarn', [r2(this.lashDir.x), r2(this.lashDir.z)]);
       return;
     }
     if (this.meleeCheck(dist) && this.cd <= 0) { this.state = 'attack'; this.stateT = this.T.atkTime; }

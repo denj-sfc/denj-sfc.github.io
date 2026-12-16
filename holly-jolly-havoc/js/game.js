@@ -16,16 +16,20 @@ import { Waves, DIFFICULTY } from './waves.js';
 import { Hud } from './hud.js';
 import { Shop } from './shop.js';
 import { Gifts, giftWave } from './gifts.js';
+import { TYPES } from './enemies.js';
 import { audio } from './audio.js';
 
 const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 class Enemies {
   constructor(game) { this.game = game; this.list = []; }
   add(e) { this.list.push(e); }
   update(dt) {
-    const L = this.list, P = this.game.player;
+    const L = this.list, g = this.game;
     for (const e of L) if (!e.dead) e.update(dt);
+    if (g.isClient) { for (let i = L.length - 1; i >= 0; i--) if (L[i].dead) L.splice(i, 1); return; }
+    const players = g.targets();
     // soft separation between enemies and from the player
     for (let i = 0; i < L.length; i++) {
       const a = L[i];
@@ -41,11 +45,13 @@ class Enemies {
         a.pos.x -= nx * push * (wa / s) * 2; a.pos.z -= nz * push * (wa / s) * 2;
         b.pos.x += nx * push * (wb / s) * 2; b.pos.z += nz * push * (wb / s) * 2;
       }
-      const dx = a.pos.x - P.pos.x, dz = a.pos.z - P.pos.z, m = a.radius + P.radius + 0.45;
-      const d2 = dx * dx + dz * dz;
-      if (d2 < m * m && d2 > 1e-6 && P.pos.y < a.pos.y + a.T.height * a.scale * 0.8) {
-        const d = Math.sqrt(d2);
-        a.pos.x += (dx / d) * (m - d); a.pos.z += (dz / d) * (m - d);
+      for (const P of players) {
+        const dx = a.pos.x - P.pos.x, dz = a.pos.z - P.pos.z, m = a.radius + P.radius + 0.45;
+        const d2 = dx * dx + dz * dz;
+        if (d2 < m * m && d2 > 1e-6 && P.pos.y < a.pos.y + a.T.height * a.scale * 0.8) {
+          const d = Math.sqrt(d2);
+          a.pos.x += (dx / d) * (m - d); a.pos.z += (dz / d) * (m - d);
+        }
       }
     }
     for (let i = L.length - 1; i >= 0; i--) if (L[i].dead) L.splice(i, 1);
@@ -152,6 +158,26 @@ export class Game {
     return m;
   }
   get modal() { return this.shopOpen || this.gifts.open; }
+
+  // ------------------------------------------------------------ online helpers
+  get isHost() { return !!this.mp && this.mp.isHost; }
+  get isClient() { return !!this.mp && !this.mp.isHost; }
+  playerCount() { return this.mp ? this.mp.count : 1; }
+  // players enemies can hurt: the local player plus (on the host) teammates
+  targets() {
+    const out = this.player.alive && this.state === 'playing' ? [this.player] : [];
+    if (this.mp) out.push(...this.mp.remoteTargets());
+    return out;
+  }
+  // nearest living player, sticking with the current one unless another is clearly closer
+  pickTarget(pos, cur) {
+    let best = null, bd = Infinity;
+    for (const T of this.targets()) {
+      const d = Math.hypot(T.pos.x - pos.x, T.pos.z - pos.z) - (T === cur ? 3 : 0);
+      if (d < bd) { bd = d; best = T; }
+    }
+    return best;
+  }
   get locked() { return this.input.locked && this.state === 'playing' && !this.modal; }
 
   recalcMaxHp() {
@@ -167,10 +193,20 @@ export class Game {
   }
 
   // ------------------------------------------------------------ run lifecycle
-  start(difficulty) {
+  // mp: an online Session, or null for solo
+  start(difficulty, mp = null) {
     this.difficulty = difficulty;
     this.clear();
+    if (this.mp && this.mp !== mp) this.mp.dispose();
+    this.mp = mp;
     this.player.reset();
+    if (mp) {
+      // spread the team out around the tree
+      const slot = mp.slotOf(mp.you);
+      const a = 0.5 + slot * 0.9;
+      this.player.pos.set(Math.sin(a) * 9.5, 0, Math.cos(a) * 9.5);
+      this.player.yaw = a;
+    }
     this.up = { dmg: 0, hp: 0, reload: 0, speed: 0, mag: 0, vamp: 0, magnet: 0, belt: 0 };
     this.arsenal.reset();
     this.waves.reset();
@@ -178,14 +214,15 @@ export class Game {
     this.hud.reset();
     this.score = 0; this.cookies = 0; this.combo = 0; this.comboT = 0; this.bestCombo = 0;
     this.powers = { sugar: 0, naughty: 0, cookies: 0 };
-    this.stats = { kills: 0, shots: 0, hits: 0, headshots: 0, damageTaken: 0, elites: 0, bosses: 0, flawless: 0, start: performance.now() };
+    this.stats = { kills: 0, shots: 0, hits: 0, headshots: 0, damageTaken: 0, elites: 0, bosses: 0, flawless: 0, downs: 0, revives: 0, start: performance.now() };
     this.waveDmgStart = 0; this.miracleUsed = false;
     this.startBest = this.loadBest();
     this.state = 'playing';
     this.shopOpen = false;
     this.hud.show(true);
-    this.waves.startIntermission(6);
-    this.hud.banner('Get ready!', `Difficulty: ${DIFFICULTY[difficulty].name}`, 3);
+    this.hud.banner('Get ready!', `Difficulty: ${DIFFICULTY[difficulty].name}${mp ? ` · ${mp.count} player${mp.count > 1 ? 's' : ''}` : ''}`, 3);
+    if (mp) mp.begin();
+    if (!this.isClient) this.waves.startIntermission(mp ? 10 : 6);
     audio.music('calm');
   }
 
@@ -202,10 +239,15 @@ export class Game {
     this.shakeT = Math.min(1, this.shakeT + amount);
   }
 
-  explode(pos, radius, dmg, owner, opts = {}) {
+  explodeFx(pos, radius, owner) {
     this.fx.explosion(pos, radius, { confetti: true, color: owner === 'enemy' ? 0xff6040 : 0xffa040 });
     audio.play('explode', { pos, vol: 1.2 });
     this.shake(0.8, pos);
+  }
+
+  explode(pos, radius, dmg, owner, opts = {}) {
+    this.explodeFx(pos, radius, owner);
+    if (this.mp) this.mp.event(['boom', Math.round(pos.x * 100) / 100, Math.round(pos.y * 100) / 100, Math.round(pos.z * 100) / 100, radius, owner === 'enemy' ? 1 : 0]);
     let hit = false, kill = false;
     for (const e of [...this.enemies.list]) {
       if (e.dead || e.id === opts.selfId) continue;
@@ -218,51 +260,81 @@ export class Game {
       const dir = c.clone().sub(pos).setY(0).normalize();
       const point = c.clone();
       e.hurt(amount, { point, dir, knock: 10 * f, weapon: owner === 'player' ? (opts.weapon || 'explosion') : 'mimic' });
-      if (owner === 'player') { hit = true; if (e.dead) kill = true; this.fx.number(point, amount, 'normal'); }
+      if (owner === 'player') { hit = true; if (e.dead || e.hp <= 0) kill = true; this.fx.number(point, amount, 'normal'); }
     }
     if (hit) this.hud.hitmarker(kill, false);
-    const P = this.player;
-    const pc = P.pos.clone(); pc.y += 0.9;
-    const d = pc.distanceTo(pos);
-    if (d < radius + 0.5 && !opts.noSelf) {
-      const f = Math.max(0, 1 - d / (radius + 0.5));
-      const dir = pc.sub(pos).normalize();
-      if (owner === 'player') {
-        P.vel.addScaledVector(dir, 14 * f);
-        P.vel.y += 7 * f;
-        P.onGround = false;
+    if (owner === 'player') {
+      // rocket jumps: only ever the local player's own blast
+      const P = this.player;
+      const pc = P.pos.clone(); pc.y += 0.9;
+      const d = pc.distanceTo(pos);
+      if (d < radius + 0.5 && !opts.noSelf && P.alive) {
+        const f = Math.max(0, 1 - d / (radius + 0.5));
+        const dir = pc.sub(pos).normalize();
+        P.push(dir.x * 14 * f, dir.y * 14 * f + 7 * f, dir.z * 14 * f);
         P.hurt(Math.min(18, dmg * 0.1 * f), null, 0);
-      } else {
-        P.hurt(dmg * f, pos, 6 * f);
-        P.vel.y += 3 * f;
+      }
+    } else {
+      for (const T of this.targets()) {
+        const pc = T.pos.clone(); pc.y += 0.9;
+        const d = pc.distanceTo(pos);
+        if (d >= radius + 0.5) continue;
+        const f = Math.max(0, 1 - d / (radius + 0.5));
+        T.hurt(dmg * f, pos, 6 * f);
+        T.push(0, 3 * f, 0);
       }
     }
   }
 
+  // runs where the enemy is real (solo or host)
   onEnemyKilled(e, info = {}) {
     if (this.state !== 'playing') return;
+    if (this.isHost) this.mp.event(['edie', e.id, info.noReward ? 1 : 0]);
     if (info.noReward) return;
+    const at = e.pos.clone(); at.y += e.T.height * e.scale * 0.8;
+    if (e.T.boss) this.onBossDown(e);
+    else if (this.mp && info.by && info.by !== this.mp.you) {
+      // a teammate's kill: their cookies, credited on their screen
+      this.mp.event(['kill', info.by, e.key, e.elite ? 1 : 0, info.head ? 1 : 0, info.weapon || '', Math.round(at.x * 10) / 10, Math.round(at.y * 10) / 10, Math.round(at.z * 10) / 10]);
+      this.hud.killfeed(`<b>${this.mp.name(info.by)}</b> · ${e.elite ? '★ ' : ''}${e.T.name}`);
+    } else this.rewardKill(e.key, e.elite, info.head, info.weapon, at);
+    this.dropLoot(e, at);
+  }
+
+  // bosses are a team effort: everyone gets the reward
+  onBossDown(e) {
+    const at = e.pos.clone(); at.y += e.T.height * e.scale * 0.8;
+    const cookies = this.rewardKill(e.key, e.elite, false, null, at);
+    this.hud.banner(`${e.T.name} defeated!`, `+${cookies} cookies`, 3);
+    this.shake(0.8);
+  }
+
+  // personal reward for a kill: cookies, combo, score and kill perks
+  rewardKill(key, elite, head, weapon, at) {
+    const T = TYPES[key];
     const D = DIFFICULTY[this.difficulty];
     this.stats.kills++;
-    if (e.elite) this.stats.elites++;
-    if (e.T.boss) this.stats.bosses++;
+    if (elite) this.stats.elites++;
+    if (T.boss) this.stats.bosses++;
     this.combo++; this.comboT = this.comboTime();
     this.bestCombo = Math.max(this.bestCombo, this.combo);
     const mul = this.comboMul();
-    const cookies = Math.round(e.T.cookies * mul * D.cookies * this.waveCookieMul() * (e.elite ? 3 : 1) * (this.powers.cookies > 0 ? 2 : 1) * (1 + this.up.magnet * 0.1));
+    const cookies = Math.round(T.cookies * mul * D.cookies * this.waveCookieMul() * (elite ? 3 : 1) * (this.powers.cookies > 0 ? 2 : 1) * (1 + this.up.magnet * 0.1));
     this.cookies += cookies;
-    this.score += Math.round(e.T.score * mul * (info.head ? 1.5 : 1) * (e.elite ? 2 : 1));
-    const at = e.pos.clone(); at.y += e.T.height * e.scale * 0.8;
+    this.score += Math.round(T.score * mul * (head ? 1.5 : 1) * (elite ? 2 : 1));
     this.fx.number(at, `+${cookies} 🍪`, 'cookie');
-    if (this.up.vamp) this.player.heal(3 * this.up.vamp);
+    if (this.up.vamp && this.player.alive) this.player.heal(3 * this.up.vamp);
     if (this.gifts.has('sleigh')) this.player.dashCd = Math.max(0, this.player.dashCd - 0.5);
-    if (this.gifts.has('boom') && !e.T.boss && info.weapon !== 'boom' && Math.random() < 0.2) {
-      const c = e.center.clone();
+    if (this.gifts.has('boom') && !T.boss && weapon !== 'boom' && Math.random() < 0.2) {
+      const c = at.clone(); c.y = Math.min(c.y, 1.2);
       setTimeout(() => { if (this.state === 'playing') this.explode(c, 3.6, 70 * this.damageMul(), 'player', { noSelf: true, weapon: 'boom' }); }, 120);
     }
-    const wName = info.weapon ? (WEAPONS[info.weapon]?.name || ({ melee: 'Candy Cane', explosion: 'Boom', boom: 'Ornament burst' }[info.weapon] || 'Mimic blast')) : '';
-    this.hud.killfeed(`${e.elite ? '<span class="el">★ Elite</span> ' : ''}${e.T.name}${info.head ? ' <span class="hd">✦ headshot</span>' : ''} <small>· ${wName}</small> <b style="color:#ffd98a">+${cookies}</b>`);
-    // drops
+    const wName = weapon ? (WEAPONS[weapon]?.name || ({ melee: 'Candy Cane', explosion: 'Boom', boom: 'Ornament burst' }[weapon] || 'Mimic blast')) : '';
+    this.hud.killfeed(`${elite ? '<span class="el">★ Elite</span> ' : ''}${T.name}${head ? ' <span class="hd">✦ headshot</span>' : ''}${wName ? ` <small>· ${wName}</small>` : ''} <b style="color:#ffd98a">+${cookies}</b>`);
+    return cookies;
+  }
+
+  dropLoot(e, at) {
     const r = Math.random() * (this.gifts.has('lucky') ? 0.5 : 1);
     if (e.elite || (e.T.boss)) {
       this.pickups.spawn('power', at);
@@ -272,14 +344,15 @@ export class Game {
     else if (r < 0.2) this.pickups.spawn('ammo', at);
     else if (r < 0.225) this.pickups.spawn('grenade', at);
     else if (r < 0.245) this.pickups.spawn('armor', at);
-    if (e.T.boss) {
-      this.hud.banner(`${e.T.name} defeated!`, `+${cookies} cookies`, 3);
-      this.shake(0.8);
-    }
   }
 
   onWaveStart(n) {
     const P = this.player, G = this.gifts;
+    if (this.mp) {
+      this.mp.clearReady();
+      // bled out last wave? back in for this one
+      if (P.dead) { const a = Math.random() * Math.PI * 2; P.respawn(Math.sin(a) * 9.5, Math.cos(a) * 9.5); }
+    }
     this.waveDmgStart = this.stats.damageTaken;
     this.miracleUsed = false;
     if (G.has('scrooge')) {
@@ -291,12 +364,13 @@ export class Game {
   }
 
   onWaveCleared(n) {
+    if (this.isHost) this.mp.event(['clear', n]);
     const flawless = this.stats.damageTaken - (this.waveDmgStart ?? 0) < 0.5;
     const bonus = Math.round((50 + n * 20) * (flawless ? 2 : 1));
     this.cookies += bonus;
     this.score += n * 250 * (flawless ? 2 : 1);
     if (flawless) this.stats.flawless++;
-    this.player.heal(15);
+    if (this.player.alive) this.player.heal(15);
     const A = this.arsenal;
     A.grenades = this.gifts.has('stocking') ? A.maxGrenades : Math.min(A.maxGrenades, A.grenades + 1);
     const gift = giftWave(n) && this.gifts.available.length > 0;
@@ -304,7 +378,8 @@ export class Game {
     this.hud.banner(flawless ? `Flawless wave ${n}!` : `Wave ${n} cleared!`, `+${bonus} cookie bonus${flawless ? ' (doubled: no damage taken)' : ''}${gift ? ' · Santa has a gift for you…' : ' · Press B for the Workshop'}`, 3.5);
     audio.play('waveClear');
     audio.music('calm');
-    this.waves.startIntermission(n % 5 === 4 ? 25 : 20);
+    // online the break is a little longer (everyone shops at once) and never pauses
+    if (!this.isClient) this.waves.startIntermission((n % 5 === 4 ? 25 : 20) + (this.mp ? 5 : 0));
     this.saveBest(false);
   }
 
@@ -315,14 +390,14 @@ export class Game {
     this.hud.toast(`${P.icon} ${P.name}! ${P.desc}`, 'power', c);
     this.hud.pickupFlash(c);
     if (kind === 'freeze') {
-      for (const e of this.enemies.list) {
-        e.frozenT = e.T.boss ? 2.5 : 6;
-        this.fx.burst(e.center, { count: 8, color: 0xa0e0ff, speed: 3, size: 0.2, glow: true, shape: 3 });
-      }
+      if (this.isClient) this.mp.event(['freeze']);
+      else this.freezeAll();
+      for (const e of this.enemies.list) this.fx.burst(e.center, { count: 8, color: 0xa0e0ff, speed: 3, size: 0.2, glow: true, shape: 3 });
     } else this.powers[kind] = P.time;
   }
+  freezeAll() { for (const e of this.enemies.list) e.frozenT = e.T.boss ? 2.5 : 6; }
 
-  gameOver() {
+  gameOver(reason = '') {
     if (this.state !== 'playing') return;
     this.state = 'over';
     this.shopOpen = false;
@@ -333,9 +408,15 @@ export class Game {
     this.input.unlock();
     this.player.dead = true;
     const best = this.saveBest(true);
+    if (this.isHost) this.mp.conn.sys({ sys: 'end' });
     const S = this.stats, acc = S.shots ? Math.round((S.hits / S.shots) * 100) : 0;
     const mins = Math.floor((performance.now() - S.start) / 60000), secs = Math.floor(((performance.now() - S.start) / 1000) % 60);
-    $('go-sub').textContent = `You survived until wave ${this.waves.wave} on ${DIFFICULTY[this.difficulty].name}.`;
+    $('go-title').textContent = this.mp ? 'Your team was overrun' : "You've been put on the naughty list";
+    $('go-sub').textContent = reason || `${this.mp ? 'Your team' : 'You'} survived until wave ${this.waves.wave} on ${DIFFICULTY[this.difficulty].name}.`;
+    const team = this.mp ? this.scoreboard() : [];
+    $('go-team').innerHTML = team.length ? `<table class="sb"><tr><th>Player</th><th>Score</th><th>Kills</th><th>Downs</th><th>Revives</th></tr>${team.map((r) => `<tr class="${r.me ? 'me' : ''}"><td>${esc(r.name)}</td><td>${r.score.toLocaleString()}</td><td>${r.kills}</td><td>${r.downs}</td><td>${r.revives}</td></tr>`).join('')}</table>` : '';
+    $('btn-again').textContent = this.mp ? 'Back to Lobby' : 'Play Again';
+    $('btn-menu').textContent = this.mp ? 'Leave Lobby' : 'Main Menu';
     const cards = [['Score', this.score.toLocaleString()], ['Wave', this.waves.wave], ['Kills', S.kills], ['Headshots', S.headshots], ['Accuracy', acc + '%'], ['Best combo', this.bestCombo], ['Elites', S.elites], ['Bosses', S.bosses], ['Flawless waves', S.flawless], ['Time', `${mins}:${String(secs).padStart(2, '0')}`]];
     $('go-stats').innerHTML = cards.map(([k, v]) => `<div class="stat-c"><b>${v}</b><span>${k}</span></div>`).join('');
     $('go-best').classList.toggle('hidden', !best);
@@ -350,11 +431,32 @@ export class Game {
   // Saves progress whenever it beats the stored record; on the final call reports
   // whether this run beat the record that existed when the run started.
   saveBest(final) {
+    if (this.mp) return false; // online runs don't count towards solo records
     const prev = this.loadBest();
     if (this.score > 0 && (!prev || this.score > prev.score)) {
       try { localStorage.setItem('hjh-best-' + this.difficulty, JSON.stringify({ score: this.score, wave: this.waves.wave })); } catch { /* ignore */ }
     }
     return final && this.score > 0 && this.score > (this.startBest?.score ?? 0);
+  }
+
+  // everyone in the run, best score first
+  scoreboard() {
+    const rows = [{ name: this.mp ? this.mp.conn.name(this.mp.you) : 'You', me: true, score: this.score, kills: this.stats.kills, downs: this.stats.downs, revives: this.stats.revives, s: this.player.dead ? 2 : this.player.downed ? 1 : 0, ping: this.mp?.conn.ping ?? 0 }];
+    if (this.mp) for (const r of this.mp.remotes.values()) rows.push({ name: r.name, score: r.score, kills: r.kills, downs: r.downs, revives: r.revives, s: r.s });
+    return rows.sort((a, b) => b.score - a.score);
+  }
+
+  spectateTarget() {
+    let best = null;
+    for (const r of this.mp.remotes.values()) if (r.got && r.s !== 2 && (!best || (best.s === 1 && r.s === 0))) best = r;
+    return best;
+  }
+
+  // N / "start wave now": solo starts at once, online it's a vote
+  skipBreak() {
+    if (this.waves.active) return;
+    if (this.mp) this.mp.voteReady();
+    else this.waves.inter = 0.01;
   }
 
   // ------------------------------------------------------------ shop
@@ -370,7 +472,7 @@ export class Game {
     if (!this.shopOpen) return;
     this.shopOpen = false;
     $('shop').classList.add('hidden');
-    if (startNow) this.waves.inter = 0.01;
+    if (startNow) this.skipBreak();
     this.input.lock();
     audio.play('ui');
   }
@@ -386,25 +488,29 @@ export class Game {
       this.camera.lookAt(0, 5, 0);
       this.arsenal.root.visible = false;
     } else {
-      this.arsenal.root.visible = this.state === 'playing';
-      const running = this.state === 'playing' && !this.paused;
+      this.arsenal.root.visible = this.state === 'playing' && !this.player.dead;
+      // online games can't pause: the world keeps going behind the menu
+      const running = this.state === 'playing' && (!this.paused || !!this.mp);
       if (running) {
         if (this.locked) {
           if (input.pressed('KeyB')) this.openShop();
-          if (input.pressed('KeyN') && !this.waves.active && this.gifts.pendingT <= 0) this.waves.inter = 0.01;
+          if (input.pressed('KeyN') && !this.waves.active && this.gifts.pendingT <= 0) this.skipBreak();
         }
         this.player.update(dt);
         // aim with this frame's view, not last frame's
         this.player.applyCamera(this.camera, this.shakeV);
         this.camera.updateMatrixWorld();
         this.arsenal.update(dt);
-        this.nav.update(dt, this.player.pos.x, this.player.pos.z);
-        if (!this.shopOpen) {
+        if (!this.isClient) {
+          const pts = this.targets().map((t) => t.pos);
+          this.nav.update(dt, pts.length ? pts : [this.player.pos]);
+        }
+        if (!this.shopOpen || this.mp) {
           this.enemies.update(dt);
           this.projectiles.update(dt);
           this.pickups.update(dt);
         }
-        this.waves.update(dt);
+        if (!this.isClient) this.waves.update(dt);
         this.gifts.update(dt);
         if (this.player.invT > 0) this.player.invT -= dt;
         for (const k in this.powers) this.powers[k] = Math.max(0, this.powers[k] - dt);
@@ -414,6 +520,7 @@ export class Game {
       } else if (this.state === 'over') {
         this.enemies.update(dt * 0.3);
       }
+      if (this.mp) this.mp.update(dt);
       // camera
       this.shakeT = Math.max(0, this.shakeT - dt * 1.8);
       const s = this.shakeT * this.shakeT * 0.06;
@@ -424,6 +531,14 @@ export class Game {
         this.player.pitch = Math.min(0.6, this.player.pitch + dt * 0.4);
       }
       this.player.applyCamera(this.camera, this.shakeV);
+      // bled out online: watch a teammate from over their shoulder
+      const spec = this.mp && this.player.dead && this.state === 'playing' ? this.spectateTarget() : null;
+      this.spectating = spec;
+      if (spec) {
+        const sy = Math.sin(spec.yaw), cy = Math.cos(spec.yaw);
+        this.camera.position.set(spec.pos.x + sy * 3.2, spec.pos.y + 2.4, spec.pos.z + cy * 3.2);
+        this.camera.lookAt(spec.pos.x - sy * 4, spec.pos.y + 1.3, spec.pos.z - cy * 4);
+      }
       // FOV: ADS zoom
       const w = this.arsenal.def;
       const targetFov = this.settings.fov * THREE.MathUtils.lerp(1, w.adsFov, this.arsenal.ads) * (this.player.sprinting ? 1.06 : 1) * (this.player.dashT > 0 ? 1.1 : 1);

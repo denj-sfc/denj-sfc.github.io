@@ -65,6 +65,8 @@ function levelStats(id, lvl) {
   return w;
 }
 
+const r2 = (v) => Math.round(v * 100) / 100;
+
 // ------------------------------------------------------------------ viewmodels (forward is -z)
 const Mk = (parent, geo, material, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0) => {
   const m = new THREE.Mesh(geo, material);
@@ -261,6 +263,7 @@ export class Arsenal {
 
   equip(id) {
     if (!this.owned.has(id) || id === this.pending || (id === this.cur && !this.pending)) return;
+    if (this.game.player.downed && id !== 'pistol') return;
     this.pending = id;
     this.switchT = 0.32;
     this.reloading = false;
@@ -403,20 +406,22 @@ export class Arsenal {
         }
         if (this.cur === 'icicle') this.iceBeam(muzzle, end);
         else if (pellets === 1 || i % 3 === 0) g.fx.tracer(muzzle, end, w.tracer, this.cur === 'flurry' ? 0.05 : 0.03, this.cur === 'flurry' ? 0.06 : 0.05);
+        // let teammates see the shot (shotguns: a few pellets, one sound)
+        if (g.mp && (pellets === 1 || i % 4 === 0)) g.mp.event(['shot', this.cur, r2(muzzle.x), r2(muzzle.y), r2(muzzle.z), r2(end.x), r2(end.y), r2(end.z), i === 0 ? 1 : 0]);
       }
       g.stats.shots++;
       if (anyHit) g.stats.hits++;
       let killed = false, head = false;
       for (const [e, rec] of acc) {
-        const wasDead = e.dead;
+        const wasDead = e.dead || e.hp <= 0;
         if (w.frostbite && e.slowT > 0) rec.dmg *= w.frostbite;
         rec.dmg = e.hurt(rec.dmg, { head: rec.head, point: rec.point, dir: _f.clone(), knock: w.knock ? w.knock * rec.n : 0.6, chill: w.chill, weapon: this.cur });
         if (!e.dead) {
           if (w.burn) e.ignite(w.dmg * dmgMul * 1.2, 3);
-          if (w.freezeHit) e.frozenT = Math.max(e.frozenT, e.T.boss ? 0.35 : 1.6);
+          if (w.freezeHit) e.freeze(e.T.boss ? 0.35 : 1.6);
         }
         if (rec.head) { head = true; g.stats.headshots++; }
-        if (!wasDead && e.dead) {
+        if (!wasDead && (e.dead || e.hp <= 0)) {
           killed = true;
           if (rec.head && g.gifts.has('jingle')) { const am = this.ammo[this.cur]; am.mag = Math.min(this.magSize(this.cur), am.mag + 2); }
         }

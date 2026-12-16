@@ -1,5 +1,6 @@
-// Grid flow field: Dijkstra from the player's cell outwards, so every enemy can
-// follow the gradient around obstacles without per-enemy pathfinding.
+// Grid flow field: Dijkstra outwards from every living player's cell, so each enemy
+// can follow the gradient to the nearest player around obstacles without
+// per-enemy pathfinding.
 
 const SQ2 = Math.SQRT2;
 
@@ -28,7 +29,7 @@ export class Nav {
       if (i === 0 || j === 0 || i === n - 1 || j === n - 1) bl = 1;
       this.blocked[j * n + i] = bl;
     }
-    this.tc = -1;
+    this.key = '';
     this.timer = 0;
   }
   cellOf(x, z) {
@@ -36,14 +37,15 @@ export class Nav {
     if (i < 0 || j < 0 || i >= this.n || j >= this.n) return -1;
     return j * this.n + i;
   }
-  update(dt, tx, tz) {
+  // pts: [{x, z}, ...] targets to path towards
+  update(dt, pts) {
     this.timer -= dt;
-    const c = this.cellOf(tx, tz);
-    if (c === this.tc && this.timer > 0) return;
-    this.tc = c; this.timer = 0.4;
-    this.compute(tx, tz);
+    const key = pts.map((p) => this.cellOf(p.x, p.z)).join(',');
+    if (key === this.key && this.timer > 0) return;
+    this.key = key; this.timer = 0.4;
+    this.compute(pts);
   }
-  compute(tx, tz) {
+  compute(pts) {
     const n = this.n, dist = this.dist, bl = this.blocked;
     dist.fill(Infinity);
     let size = 0;
@@ -72,16 +74,19 @@ export class Nav {
       }
       return top;
     };
-    // Seed: target cell, or nearby free cells if the player stands on/next to an obstacle.
-    const ci = Math.floor((tx + this.half) / this.cell), cj = Math.floor((tz + this.half) / this.cell);
-    for (let r = 0; r <= 3 && size === 0; r++) {
-      for (let dj = -r; dj <= r; dj++) for (let di = -r; di <= r; di++) {
-        if (Math.max(Math.abs(di), Math.abs(dj)) !== r) continue;
-        const i = ci + di, j = cj + dj;
-        if (i < 0 || j < 0 || i >= n || j >= n) continue;
-        const k = j * n + i;
-        if (bl[k]) continue;
-        dist[k] = r; push(k, r);
+    // Seed: each target's cell, or nearby free cells if it stands on/next to an obstacle.
+    for (const p of pts) {
+      const ci = Math.floor((p.x + this.half) / this.cell), cj = Math.floor((p.z + this.half) / this.cell);
+      let seeded = false;
+      for (let r = 0; r <= 3 && !seeded; r++) {
+        for (let dj = -r; dj <= r; dj++) for (let di = -r; di <= r; di++) {
+          if (Math.max(Math.abs(di), Math.abs(dj)) !== r) continue;
+          const i = ci + di, j = cj + dj;
+          if (i < 0 || j < 0 || i >= n || j >= n) continue;
+          const k = j * n + i;
+          if (bl[k] || dist[k] <= r) continue;
+          dist[k] = r; push(k, r); seeded = true;
+        }
       }
     }
     while (size > 0) {

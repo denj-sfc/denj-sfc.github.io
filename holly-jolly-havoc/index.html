@@ -31,9 +31,12 @@
       <div class="diff-row" id="diff-row">
         <button class="diff" data-diff="nice"><b>Nice</b><small>Gentle. Forgiving foes.</small></button>
         <button class="diff selected" data-diff="naughty"><b>Naughty</b><small>The intended experience.</small></button>
-        <button class="diff" data-diff="krampus"><b>Krampus</b><small>Brutal. Bring friends (you can't).</small></button>
+        <button class="diff" data-diff="krampus"><b>Krampus</b><small>Brutal. Bring friends.</small></button>
       </div>
-      <button class="btn play" id="btn-play">▶ Play</button>
+      <div class="row">
+        <button class="btn play" id="btn-play">▶ Play Solo</button>
+        <button class="btn play mp" id="btn-mp">👥 Multiplayer</button>
+      </div>
       <div class="row">
         <button class="btn" id="btn-howto">How to Play</button>
         <button class="btn" id="btn-settings">Settings</button>
@@ -64,6 +67,8 @@
             <tr><td><kbd>B</kbd></td><td>Workshop (between waves)</td></tr>
             <tr><td><kbd>N</kbd></td><td>Start next wave now</td></tr>
             <tr><td><kbd>Esc</kbd></td><td>Pause</td></tr>
+            <tr><td><kbd>E</kbd> (hold)</td><td>Revive a teammate (online)</td></tr>
+            <tr><td><kbd>Tab</kbd> / <kbd>T</kbd></td><td>Scoreboard / chat (online)</td></tr>
           </table>
         </div>
         <div>
@@ -127,6 +132,7 @@
       <div class="score"><span id="h-score">0</span><small>score</small></div>
       <div class="cookies">🍪 <span id="h-cookies">0</span></div>
       <div id="combo" class="combo hidden"><span id="h-combo">x2</span><div class="combo-bar"><div id="h-combo-fill"></div></div></div>
+      <div id="team" class="hidden"></div>
     </div>
 
     <div id="top-center">
@@ -164,8 +170,13 @@
     <div id="intermission" class="hidden">
       <div class="inter-title">Wave <span id="i-wave">1</span> incoming in <b id="i-time">20</b></div>
       <div class="inter-note" id="i-note"></div>
-      <div class="inter-keys"><kbd>B</kbd> Workshop &nbsp; <kbd>N</kbd> Start now</div>
+      <div class="inter-keys"><kbd>B</kbd> Workshop &nbsp; <kbd>N</kbd> <span id="i-skip">Start now</span></div>
     </div>
+    <div id="revive" class="hidden"><div id="revive-text"></div><div class="rv-bar"><div id="revive-fill"></div></div></div>
+    <div id="downed" class="hidden"><b>YOU'RE DOWN</b><span id="downed-text"></span></div>
+    <div id="spectate" class="hidden"></div>
+    <div id="scoreboard" class="hidden"></div>
+    <div id="chat"><div id="chat-log"></div><input id="chat-in" class="hidden" maxlength="140" placeholder="Say something… (Enter to send, Esc to cancel)" autocomplete="off"></div>
     <div id="fps" class="hidden"></div>
   </div>
 
@@ -174,6 +185,7 @@
     <div class="panel">
       <h2 id="pause-title">Paused</h2>
       <p id="pause-sub">Click Resume to grab the mouse again.</p>
+      <p class="pause-online hidden" id="pause-online">You're online: the game keeps running while this menu is open.</p>
       <p class="pause-gifts" id="pause-gifts"></p>
       <button class="btn play" id="btn-resume">Resume</button>
       <div class="row">
@@ -215,11 +227,74 @@
     </div>
   </div>
 
+  <!-- ============ MULTIPLAYER: LOBBY BROWSER ============ -->
+  <div id="mp" class="screen dim hidden">
+    <div class="panel wide mp-panel">
+      <h2>Multiplayer</h2>
+      <div class="mp-top">
+        <label class="mp-name">Your name <input id="mp-name" maxlength="16" autocomplete="off" spellcheck="false"></label>
+        <div class="mp-join"><input id="mp-code" maxlength="5" placeholder="CODE" autocomplete="off" spellcheck="false"><button class="btn" id="mp-join">Join</button></div>
+      </div>
+      <div class="mp-cols">
+        <div class="mp-list-wrap">
+          <div class="mp-list-head"><h3>Public lobbies</h3><button class="btn small" id="mp-refresh">↻ Refresh</button></div>
+          <div id="mp-list"></div>
+        </div>
+        <div class="mp-create">
+          <h3>Create a lobby</h3>
+          <label>Lobby name <input id="mp-title" maxlength="32" placeholder="Santa's Little Helpers" autocomplete="off"></label>
+          <div class="seg" id="mp-vis">
+            <button class="selected" data-v="1">🌍 Public</button>
+            <button data-v="0">🔒 Private</button>
+          </div>
+          <p class="muted small" id="mp-vis-note">Anyone can find it in the lobby list.</p>
+          <label>Difficulty
+            <select id="mp-diff"><option value="nice">Nice</option><option value="naughty" selected>Naughty</option><option value="krampus">Krampus</option></select>
+          </label>
+          <button class="btn play" id="mp-create">Create Lobby</button>
+        </div>
+      </div>
+      <p class="mp-status" id="mp-status"></p>
+      <button class="btn" id="mp-back">Back</button>
+    </div>
+  </div>
+
+  <!-- ============ MULTIPLAYER: LOBBY ROOM ============ -->
+  <div id="lobby" class="screen dim hidden">
+    <div class="panel wide lobby-panel">
+      <div class="lobby-head">
+        <div><h2 id="lb-title">Lobby</h2><span class="badge" id="lb-vis"></span></div>
+        <div class="lb-code">Invite code <b id="lb-code">-----</b> <button class="btn small" id="lb-copy">Copy</button></div>
+      </div>
+      <div class="lobby-cols">
+        <div>
+          <h3>Players <span id="lb-count"></span></h3>
+          <ul id="lb-players"></ul>
+          <div class="lb-settings">
+            <label>Visibility <select id="lb-vis-sel"><option value="1">Public</option><option value="0">Private</option></select></label>
+            <label>Difficulty <select id="lb-diff"><option value="nice">Nice</option><option value="naughty">Naughty</option><option value="krampus">Krampus</option></select></label>
+          </div>
+          <p class="muted small" id="lb-note"></p>
+        </div>
+        <div class="lb-chat">
+          <div id="lb-chat-log"></div>
+          <input id="lb-chat-in" maxlength="140" placeholder="Say something…" autocomplete="off">
+        </div>
+      </div>
+      <div class="row">
+        <button class="btn" id="lb-ready">Ready</button>
+        <button class="btn play" id="lb-start">▶ Start Game</button>
+        <button class="btn danger" id="lb-leave">Leave</button>
+      </div>
+    </div>
+  </div>
+
   <!-- ============ GAME OVER ============ -->
   <div id="gameover" class="screen dim hidden">
     <div class="panel wide">
-      <h2 class="go-title">You've been put on the naughty list</h2>
+      <h2 class="go-title" id="go-title">You've been put on the naughty list</h2>
       <p class="go-sub" id="go-sub"></p>
+      <div id="go-team"></div>
       <div class="stats" id="go-stats"></div>
       <p class="go-gifts" id="go-gifts"></p>
       <div class="newbest hidden" id="go-best">★ New personal best! ★</div>

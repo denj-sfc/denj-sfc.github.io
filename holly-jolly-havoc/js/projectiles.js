@@ -38,6 +38,10 @@ function makeMesh(kind) {
 }
 
 const tv = new THREE.Vector3(), hv = new THREE.Vector3();
+const r2 = (v) => Math.round(v * 100) / 100;
+
+// owners: 'enemy' (real, host/solo), 'player' (ours), and visual-only copies of
+// someone else's: 'evis' (an enemy's, on a client) and 'remote' (a teammate's).
 
 export class Projectiles {
   constructor(game) { this.game = game; this.list = []; }
@@ -51,6 +55,10 @@ export class Projectiles {
     this.game.scene.add(m);
     const p = { kind, K, m, pos: pos.clone(), vel: vel.clone(), life: K.life, fuse: opts.fuse ?? K.fuse ?? 0, owner: opts.owner || 'enemy', dmg: opts.dmg || 10, splash: opts.splash || 0, spin: new THREE.Vector3(Math.random() * 8, Math.random() * 8, Math.random() * 8), trail: 0, bounces: 0 };
     this.list.push(p);
+    const g = this.game;
+    if (g.mp && !opts.net && (p.owner === 'player' || (p.owner === 'enemy' && g.isHost))) {
+      g.mp.event(['proj', kind, r2(pos.x), r2(pos.y), r2(pos.z), r2(vel.x), r2(vel.y), r2(vel.z), p.owner === 'enemy' ? 1 : 0]);
+    }
     return p;
   }
 
@@ -63,7 +71,7 @@ export class Projectiles {
       if (p.kind === 'grenade') {
         p.fuse -= dt;
         p.m.userData.blink.visible = Math.sin(p.fuse * (p.fuse < 0.6 ? 60 : 20)) > 0;
-        if (p.fuse <= 0) { this.detonate(p, p.pos); done = true; }
+        if (p.fuse <= 0) { if (p.owner === 'player') this.detonate(p, p.pos); done = true; }
       }
       const speed = p.vel.length();
       const steps = Math.max(1, Math.ceil((speed * dt) / 0.25));
@@ -74,11 +82,13 @@ export class Projectiles {
         p.pos.addScaledVector(p.vel, sdt);
         // hit actors
         if (p.owner === 'enemy') {
-          const P = g.player;
-          const dy = Math.max(P.pos.y, Math.min(P.pos.y + P.height, p.pos.y));
-          const dx = p.pos.x - P.pos.x, dz = p.pos.z - P.pos.z, ddy = p.pos.y - dy;
-          if (dx * dx + dz * dz + ddy * ddy < (P.radius + p.K.r) ** 2) { this.impact(p, p.pos, null, true); done = true; break; }
-        } else {
+          for (const P of g.targets()) {
+            const dy = Math.max(P.pos.y, Math.min(P.pos.y + P.height, p.pos.y));
+            const dx = p.pos.x - P.pos.x, dz = p.pos.z - P.pos.z, ddy = p.pos.y - dy;
+            if (dx * dx + dz * dz + ddy * ddy < (P.radius + p.K.r) ** 2) { this.impact(p, p.pos, null, P); done = true; break; }
+          }
+          if (done) break;
+        } else if (p.owner === 'player') {
           const dir = hv.copy(p.pos).sub(prev);
           const len = dir.length();
           if (len > 0) {
@@ -146,24 +156,30 @@ export class Projectiles {
     if (p.vel.length() > 2 && p.bounces++ < 8) audio.play('bounce', { pos: p.pos, vol: 0.5 });
   }
 
-  impact(p, at, enemy, hitPlayer = false) {
+  // hit: the player (local or remote target) struck directly, if any
+  impact(p, at, enemy, hit = null) {
     const g = this.game;
+    const real = p.owner === 'enemy';
     if (p.kind === 'snowball') {
       g.fx.burst(at, { count: 14, color: 0xf2f6ff, speed: 4, size: 0.16, life: 0.6 });
       g.fx.puff(at, 0xffffff, 3, 0.6, 0.5);
       if (at.y < 0.4) g.fx.decal(at.x, at.z, 'splat', 1.0);
       audio.play('snowSplat', { pos: at });
-      if (hitPlayer) { g.player.hurt(p.dmg, at, 3); g.hud.snowSplat(); }
-      else if (g.player.pos.distanceTo(at) < 1.8) g.player.hurt(p.dmg * 0.4, at, 2);
+      if (real) {
+        if (hit) hit.hurt(p.dmg, at, 3, { splat: true });
+        else for (const T of g.targets()) if (T.pos.distanceTo(at) < 1.8) T.hurt(p.dmg * 0.4, at, 2);
+      }
     } else if (p.kind === 'boulder') {
       g.fx.burst(at, { count: 30, color: 0xcfefff, speed: 8, size: 0.25, life: 1 });
       g.fx.puff(at, 0xffffff, 10, 2, 1);
       g.fx.ring(at, 3.5, 0xa0e0ff, 0.4);
       audio.play('explode', { pos: at, vol: 0.6, pitch: 1.4 });
       g.shake(0.4, at);
-      const d = g.player.pos.distanceTo(at);
-      if (hitPlayer || d < 3.2) g.player.hurt(p.dmg * (hitPlayer ? 1 : 1 - d / 4), at, 8);
-    } else this.detonate(p, at);
+      if (real) for (const T of g.targets()) {
+        const d = T.pos.distanceTo(at);
+        if (T === hit || d < 3.2) T.hurt(p.dmg * (T === hit ? 1 : 1 - d / 4), at, 8);
+      }
+    } else if (p.owner === 'player') this.detonate(p, at);
   }
 
   detonate(p, at) {

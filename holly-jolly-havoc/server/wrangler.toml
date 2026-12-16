@@ -1,0 +1,18 @@
+# Holly Jolly Havoc multiplayer relay (Cloudflare Workers + Durable Objects).
+# Deploy with:  npx wrangler deploy
+name = "holly-jolly-havoc"
+main = "src/index.js"
+compatibility_date = "2025-09-01"
+
+[[durable_objects.bindings]]
+name = "LOBBY"
+class_name = "Lobby"
+
+[[durable_objects.bindings]]
+name = "DIRECTORY"
+class_name = "Directory"
+
+# SQLite-backed Durable Objects are available on the free plan.
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Lobby", "Directory"]

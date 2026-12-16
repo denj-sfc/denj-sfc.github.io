@@ -19,8 +19,42 @@ export class Player {
     this.bob = 0; this.stepPhase = 0; this.camY = this.eyeH; this.landK = 0;
     this.dead = false; this.lastHurt = 0; this.onIce = false;
     this.regenDelay = 0;
+    this.downed = false; this.bleedT = 0;
   }
-  eye() { return new THREE.Vector3(this.pos.x, this.pos.y + this.eyeH, this.pos.z); }
+  get alive() { return !this.dead && !this.downed; }
+  get height() { return this.downed ? 0.8 : 1.75; }
+  set height(v) { /* fixed */ }
+  eye() { return new THREE.Vector3(this.pos.x, this.pos.y + (this.downed ? 0.6 : this.eyeH), this.pos.z); }
+  push(x, y, z) { this.vel.x += x; this.vel.y += y; this.vel.z += z; if (y > 0) this.onGround = false; }
+
+  // ---- online co-op: go down instead of dying, teammates can revive
+  goDown() {
+    const g = this.game;
+    this.downed = true; this.hp = 0; this.armor = 0; this.bleedT = 30;
+    this.vel.x *= 0.2; this.vel.z *= 0.2;
+    g.stats.downs++;
+    g.arsenal.equip('pistol');
+    g.hud.banner("You're down!", 'Crawl to safety. A teammate can revive you (hold E).', 3);
+    audio.play('gameOver', { vol: 0.6 });
+  }
+  revive(by = '') {
+    const g = this.game;
+    this.downed = false; this.hp = Math.ceil(this.maxHp * 0.5); this.invT = 2; this.regenDelay = 0;
+    g.hud.toast(by ? `${by} revived you!` : 'Revived!', 'health');
+    g.hud.pickupFlash('#60ff90');
+    audio.play('powerup');
+  }
+  bleedOut() {
+    this.downed = false; this.dead = true; this.hp = 0;
+    this.game.hud.banner('You bled out', "You'll be back when the next wave starts", 3);
+  }
+  respawn(x, z) {
+    this.dead = false; this.downed = false;
+    this.hp = this.maxHp; this.invT = 3;
+    this.pos.set(x, 0, z); this.vel.set(0, 0, 0);
+    this.camY = this.eyeH; this.onGround = true;
+    this.game.hud.toast('Back in the fight!', 'health');
+  }
 
   update(dt) {
     const g = this.game, input = g.input, W = g.world;
@@ -45,15 +79,20 @@ export class Player {
     const wl = Math.hypot(wx, wz);
     if (wl > 0) { wx /= wl; wz /= wl; }
     const ar = g.arsenal;
-    this.sprinting = g.locked && (input.down.has('ShiftLeft') || input.down.has('ShiftRight')) && f > 0 && ar.ads < 0.3 && !ar.reloading;
+    this.sprinting = g.locked && !this.downed && (input.down.has('ShiftLeft') || input.down.has('ShiftRight')) && f > 0 && ar.ads < 0.3 && !ar.reloading;
     let speed = 6.6 * g.moveMul();
+    if (this.downed) {
+      speed *= 0.25;
+      // bleeding out, unless someone is reviving us
+      if (!g.mp?.reviver()) { this.bleedT -= dt; if (this.bleedT <= 0) { this.bleedOut(); return; } }
+    }
     if (this.sprinting) speed *= 1.45;
     speed *= 1 - ar.ads * 0.45;
     this.onIce = W.pond && this.pos.y < 0.1 && Math.hypot(this.pos.x - W.pond.x, this.pos.z - W.pond.z) < W.pond.r;
 
     // dash
     this.dashCd -= dt;
-    if (g.locked && input.pressed('KeyQ') && this.dashCd <= 0) {
+    if (g.locked && !this.downed && input.pressed('KeyQ') && this.dashCd <= 0) {
       let dx = wx, dz = wz;
       if (!wl) { dx = -sy; dz = -cy; }
       this.vel.x = dx * 21; this.vel.z = dz * 21;
@@ -80,7 +119,7 @@ export class Player {
     }
     // jump (buffered + coyote time)
     this.jumpBuf -= dt; this.coyote -= dt;
-    if (g.locked && input.pressed('Space')) this.jumpBuf = 0.15;
+    if (g.locked && !this.downed && input.pressed('Space')) this.jumpBuf = 0.15;
     if (this.jumpBuf > 0 && (this.onGround || this.coyote > 0)) {
       this.vel.y = 7.4; this.onGround = false; this.coyote = 0; this.jumpBuf = 0;
       audio.play('jump', { vol: 0.6 });
@@ -125,12 +164,12 @@ export class Player {
     }
     // camera height eases after step-ups and landings
     this.landK = Math.max(0, this.landK - dt * 4);
-    const targetY = this.pos.y + this.eyeH - this.landK * 0.15;
+    const targetY = this.pos.y + (this.downed ? 0.55 : this.eyeH) - this.landK * 0.15;
     this.camY = Math.abs(this.camY - targetY) > 1 ? targetY : THREE.MathUtils.lerp(this.camY, targetY, Math.min(1, dt * 18));
     // slow regen when not hurt for a while (only up to half health)
     this.regenDelay -= dt;
     const regenCap = this.maxHp * 0.5;
-    if (this.regenDelay <= 0 && this.hp < regenCap) this.hp = Math.min(regenCap, this.hp + dt * 4);
+    if (this.regenDelay <= 0 && this.hp < regenCap && !this.downed) this.hp = Math.min(regenCap, this.hp + dt * 4);
   }
 
   applyCamera(cam, shake) {
@@ -146,9 +185,9 @@ export class Player {
     cam.translateX(bx);
   }
 
-  hurt(dmg, from, knock = 0) {
+  hurt(dmg, from, knock = 0, opts = {}) {
     const g = this.game;
-    if (this.dead || g.state !== 'playing' || dmg <= 0) return;
+    if (this.dead || this.downed || g.state !== 'playing' || dmg <= 0) return;
     if (g.settings.god || this.invT > 0) return;
     let d = dmg;
     if (this.armor > 0) {
@@ -165,7 +204,8 @@ export class Player {
       g.hud.damageFrom(from);
     }
     g.hud.hurtFlash(Math.min(1, d / 30));
-    g.shake(Math.min(0.4, d / 60));
+    g.shake(Math.min(0.4, d / 60) + (opts.shake || 0));
+    if (opts.splat) g.hud.snowSplat();
     audio.play('hurt', { vol: 0.8 });
     if (this.hp <= 0 && g.gifts.has('miracle') && !g.miracleUsed) {
       g.miracleUsed = true;
@@ -174,7 +214,10 @@ export class Player {
       g.hud.pickupFlash('#ffe080');
       audio.play('powerup');
     }
-    if (this.hp <= 0) { this.hp = 0; this.dead = true; g.gameOver(); }
+    if (this.hp <= 0) {
+      if (g.mp) { this.goDown(); return; }
+      this.hp = 0; this.dead = true; g.gameOver();
+    }
   }
   get dashMax() { return this.game.gifts.has('sleigh') ? 1.1 : 2.2; }
   heal(n) { this.hp = Math.min(this.maxHp, this.hp + n); }
