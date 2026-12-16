@@ -11,7 +11,7 @@
   --brass-2: #a7782c;
   --wood-1: #6b3f22;
   --wood-2: #3b2112;
-  --g: clamp(180px, 24vw, 290px);   /* globe diameter */
+  --g: clamp(160px, min(24vw, 31vh), 290px);   /* globe diameter */
   --mono: "Space Mono", ui-monospace, monospace;
   --hand: "Caveat", "Comic Sans MS", cursive;
   --serif: "Fraunces", Georgia, serif;
@@ -66,8 +66,8 @@ body {
 @keyframes twinkle { 50% { opacity: .15; transform: scale(.5); } }
 
 .moon {
-  position: absolute; right: 9vw; top: 12vh;
-  width: clamp(90px, 11vw, 160px); aspect-ratio: 1; border-radius: 50%;
+  position: absolute; right: max(50px, 4vw); top: max(40px, 6vh);
+  width: clamp(46px, 7.5vw, 116px); aspect-ratio: 1; border-radius: 50%;
   background:
     radial-gradient(circle at 30% 70%, rgba(170,160,140,.45) 0 9%, transparent 10%),
     radial-gradient(circle at 70% 25%, rgba(170,160,140,.35) 0 6%, transparent 7%),
@@ -145,12 +145,12 @@ main { position: relative; z-index: 1; }
 .hero {
   min-height: 100vh; min-height: 100svh;
   display: flex; flex-direction: column; align-items: center; justify-content: center;
-  padding: 70px 60px 40px 70px;
+  padding: 56px 60px 30px 70px;
 }
 
 .title {
   margin: 0; line-height: .78; white-space: nowrap; user-select: none;
-  font-size: clamp(64px, 16.5vw, 250px);
+  font-size: clamp(56px, min(16.5vw, 23vh), 250px);
   font-weight: 600; letter-spacing: -.02em;
   color: var(--cream);
   font-variation-settings: "opsz" 144, "SOFT" 0, "WONK" 0;
@@ -169,7 +169,7 @@ main { position: relative; z-index: 1; }
 }
 
 .sub {
-  margin: 1.6rem 0 0; text-align: center; max-width: 40ch;
+  margin: clamp(.8rem, 2.4vh, 1.6rem) 0 0; text-align: center; max-width: 44ch;
   font: italic 300 clamp(15px, 1.6vw, 20px)/1.45 var(--serif);
   font-variation-settings: "SOFT" 100, "WONK" 1;
   color: rgba(255, 244, 226, .85);
@@ -178,7 +178,7 @@ main { position: relative; z-index: 1; }
 
 /* ───────────── shelf + globes ───────────── */
 
-.display { position: relative; margin-top: clamp(30px, 6vh, 70px); }
+.display { position: relative; margin-top: clamp(24px, 5vh, 70px); }
 
 .globes { position: relative; z-index: 2; display: flex; gap: clamp(30px, 8vw, 140px); justify-content: center; }
 
@@ -212,10 +212,14 @@ main { position: relative; z-index: 1; }
 .orbit { position: absolute; left: 50%; top: 58%; width: 0; height: 0; }
 .thing {
   position: absolute; left: 0; top: 0;
+  display: grid; place-items: end center;
+  width: calc(var(--g) * .15); height: calc(var(--g) * .19);
   font-size: calc(var(--g) * .17); line-height: 1;
   filter: drop-shadow(0 4px 3px rgba(0, 0, 0, .35));
   will-change: transform;
 }
+.thing svg { width: 100%; height: 100%; display: block; }
+.thing.knight { color: #fff; font-family: "Segoe UI Symbol", "DejaVu Sans", serif; }
 .gate {
   position: absolute; left: 0; top: 0;
   width: calc(var(--g) * .085); height: calc(var(--g) * .11);
@@ -226,7 +230,7 @@ main { position: relative; z-index: 1; }
 }
 .hero-gift {
   position: absolute; left: 50%; top: 50%;
-  font-size: calc(var(--g) * .16); line-height: 1;
+  width: calc(var(--g) * .15); height: calc(var(--g) * .15);
   transform: translate(-50%, -50%);
   animation: hop 1.4s ease-in-out infinite;
   filter: drop-shadow(0 0 10px rgba(255, 200, 80, .6));
@@ -288,8 +292,8 @@ main { position: relative; z-index: 1; }
 
 .tag {
   position: relative; z-index: 0;
-  margin-top: 54px;
-  width: min(calc(var(--g) * 1.05), 80vw);
+  margin-top: 50px;
+  width: min(calc(var(--g) * 1.1), 80vw);
   padding: 12px 16px 12px 26px;
   background: #f4ecd8;
   color: #2b2118;
@@ -329,6 +333,7 @@ main { position: relative; z-index: 1; }
 
 @media (max-width: 720px) {
   :root { --g: min(62vw, 260px); }
+  .moon { top: auto; bottom: 16vh; right: 46px; width: 44px; }
   .hero { padding: 70px 46px 40px 52px; }
   .globes { flex-direction: column; gap: 40px; align-items: center; }
   .shelf { display: none; }

@@ -75,7 +75,7 @@ export function buildWorld(scene, quality = 2) {
     const a = rnd() * Math.PI * 2, r = 12 + rnd() * 22;
     const x = Math.cos(a) * r, z = Math.sin(a) * r;
     const d = mesh(driftGeo, snowMat, { cast: false });
-    d.scale.set(1.5 + rnd() * 2.5, 0.25 + rnd() * 0.25, 1.2 + rnd() * 2);
+    d.scale.set(2 + rnd() * 3, 0.12 + rnd() * 0.12, 1.6 + rnd() * 2.5);
     d.position.set(x, -0.05, z);
     d.rotation.y = rnd() * 3;
     scene.add(d);
@@ -156,10 +156,13 @@ export function buildWorld(scene, quality = 2) {
   addCyl(0, 0, 1.1, 14, 0.4);
   W.treeStar = tree.userData.star;
   // lights spiralling round the tree
-  for (let i = 0; i < 240; i++) {
-    const t = i / 240, y = 2.4 + t * 10.2, r = (1 - t) * 4.6 + 0.5;
-    const a = t * Math.PI * 2 * 7;
-    bulbs.push({ x: Math.cos(a) * r, y: y + 0.4, z: Math.sin(a) * r });
+  {
+    const ra = tree.userData.radiusAt, y0 = 2.6, y1 = tree.userData.top * 0.93;
+    for (let i = 0; i < 260; i++) {
+      const t = i / 260, y = y0 + t * (y1 - y0), r = ra(y) + 0.06;
+      const a = t * Math.PI * 2 * 8;
+      bulbs.push({ x: Math.cos(a) * r, y: y + 0.4, z: Math.sin(a) * r });
+    }
   }
   const treeLight = new THREE.PointLight(0xffb060, 140, 34, 1.6);
   treeLight.position.set(0, 6, 0);
@@ -349,8 +352,8 @@ export function buildWorld(scene, quality = 2) {
     const awning = mesh(new THREE.BoxGeometry(3.8, 0.08, 1.9), mat('candy', { roughness: 0.5 }));
     awning.position.set(0, 2.75, 0.2); awning.rotation.x = 0.28;
     g.add(awning);
-    const awnSnow = mesh(new THREE.BoxGeometry(3.8, 0.1, 1.9), snowMat);
-    awnSnow.position.set(0, 2.84, 0.18); awnSnow.rotation.x = 0.28;
+    const awnSnow = mesh(new THREE.BoxGeometry(3.6, 0.06, 0.8), snowMat);
+    awnSnow.position.set(0, 2.94, -0.15); awnSnow.rotation.x = 0.28;
     g.add(awnSnow);
     for (let i = 0; i < 4; i++) {
       const s = 0.3 + rnd() * 0.2;
@@ -506,6 +509,12 @@ export function makePineTree(h = 6, { ornaments = false } = {}) {
   const pine = mat('pine', { roughness: 0.95 });
   const snow = mat('snow', { roughness: 0.95 });
   const layers = 5;
+  const L = [];
+  for (let i = 0; i < layers; i++) { const t = i / layers; L.push({ r: h * 0.36 * (1 - t * 0.75), lh: h * 0.32, base: h * 0.18 + t * h * 0.62 }); }
+  // outer radius of the foliage at local height y
+  const radiusAt = (y) => { let r = 0; for (const l of L) if (y >= l.base && y <= l.base + l.lh) r = Math.max(r, l.r * (1 - (y - l.base) / l.lh)); return r; };
+  g.userData.radiusAt = radiusAt;
+  g.userData.top = L[layers - 1].base + L[layers - 1].lh;
   for (let i = 0; i < layers; i++) {
     const t = i / layers;
     const r = h * 0.36 * (1 - t * 0.75), lh = h * 0.32;
@@ -521,18 +530,16 @@ export function makePineTree(h = 6, { ornaments = false } = {}) {
   }
   if (ornaments) {
     const colors = [0xd01828, 0xf2c34d, 0x2060e0, 0xe8e8f0, 0x18a050, 0xe040b0];
-    const geo = new THREE.SphereGeometry(h * 0.025, 12, 8);
+    const geo = new THREE.SphereGeometry(h * 0.013, 12, 8);
     const rnd = mulberry32(77);
-    const count = 90;
+    const count = 110;
     const inst = new THREE.InstancedMesh(geo, new THREE.MeshStandardMaterial({ roughness: 0.15, metalness: 0.6 }), count);
     const m4 = new THREE.Matrix4(), c = new THREE.Color();
     for (let i = 0; i < count; i++) {
-      const t = rnd() * 0.92, a = rnd() * Math.PI * 2;
-      const y = h * 0.2 + t * h * 0.68;
-      const li = Math.min(layers - 1, Math.floor(t * layers));
-      const lt = (t * layers) - li;
-      const r = h * 0.36 * (1 - (li / layers) * 0.75) * (1 - lt * 0.9) * 0.95;
-      m4.makeTranslation(Math.cos(a) * r, y, Math.sin(a) * r);
+      const a = rnd() * Math.PI * 2;
+      const y = L[0].base + 0.3 + rnd() * (g.userData.top * 0.9 - L[0].base - 0.3);
+      const r = radiusAt(y) + h * 0.008;
+      m4.makeTranslation(Math.cos(a) * r, y - h * 0.012, Math.sin(a) * r);
       inst.setMatrixAt(i, m4);
       inst.setColorAt(i, c.setHex(colors[i % colors.length]));
     }

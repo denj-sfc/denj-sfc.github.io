@@ -22,7 +22,14 @@ const Mk = (parent, geo, material, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0) 
   parent.add(m);
   return m;
 };
-const knit = () => mat('knit', { roughness: 1 });
+let knitMat = null;
+const knit = () => {
+  if (!knitMat) {
+    const t = TX.knit.clone(); t.repeat.set(2, 1.5); t.needsUpdate = true;
+    knitMat = new THREE.MeshStandardMaterial({ map: t, roughness: 1 });
+  }
+  return knitMat;
+};
 function mittens(g, right, left) {
   const k = knit();
   const r = Mk(g, new THREE.SphereGeometry(0.05, 12, 10), k, ...right);
@@ -97,7 +104,7 @@ function vmCandle() {
 function vmIcicle() {
   const g = new THREE.Group();
   const ice = new THREE.MeshStandardMaterial({ map: TX.ice, color: 0xcff4ff, roughness: 0.05, metalness: 0.1, transparent: true, opacity: 0.8 });
-  const core = glowMat(0x60e0ff);
+  const core = glowMat(0x60e0ff).clone();
   const dark = mat('metal', { color: 0x2a3a4e, metalness: 0.8, roughness: 0.3 });
   const crystal = Mk(g, new THREE.CylinderGeometry(0.018, 0.05, 0.75, 6), ice, 0, 0.06, -0.38, -Math.PI / 2);
   void crystal;
@@ -132,6 +139,8 @@ export class Arsenal {
     this.models = {};
     for (const id of WEAPON_ORDER) {
       const vm = BUILDERS[id]();
+      vm.s = 0.72;
+      vm.g.scale.setScalar(vm.s);
       vm.g.visible = false;
       vm.g.traverse((o) => { if (o.isMesh) { o.castShadow = false; o.frustumCulled = false; } });
       this.root.add(vm.g);
@@ -460,8 +469,8 @@ export class Arsenal {
     const sp = Math.hypot(P.vel.x, P.vel.z);
     const bobAmt = P.onGround ? Math.min(1, sp / 7) * (1 - ads * 0.85) : 0;
     const bx = Math.sin(P.bob) * 0.012 * bobAmt, by = -Math.abs(Math.cos(P.bob)) * 0.014 * bobAmt;
-    let x = THREE.MathUtils.lerp(vm.hip[0], -(vm.sightX || 0), ads);
-    let y = THREE.MathUtils.lerp(vm.hip[1], -vm.sightY, ads);
+    let x = THREE.MathUtils.lerp(vm.hip[0], -(vm.sightX || 0) * vm.s, ads);
+    let y = THREE.MathUtils.lerp(vm.hip[1], -vm.sightY * vm.s, ads);
     let z = THREE.MathUtils.lerp(vm.hip[2], vm.ads, ads);
     let rx = 0, ry = 0, rz = 0;
     // sprint pose
@@ -496,7 +505,7 @@ export class Arsenal {
     this.root.rotation.set(rx + this.sway.y * 2, ry + this.sway.x * 2, rz + this.sway.x * 1.5);
     vm.g.visible = !(w.scope && ads > 0.85);
     if (vm.tip) vm.tip.visible = this.ammo.candle.mag > 0 && !(this.reloading && this.cur === 'candle');
-    if (vm.core) vm.core.material.color.setHSL(0.53, 1, 0.55 + Math.sin(performance.now() * 0.006) * 0.15);
+    if (vm.core) vm.core.color.setHSL(0.53, 1, 0.55 + Math.sin(performance.now() * 0.006) * 0.15);
     // muzzle flash
     this.flashT -= dt;
     if (this.flashT <= 0) { for (const id of WEAPON_ORDER) this.models[id].flash.visible = false; this.vmLight.intensity = 0; }
