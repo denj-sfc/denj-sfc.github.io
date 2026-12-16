@@ -320,3 +320,40 @@ table.sb tr.me td { color: var(--gold); }
 #chat-log .chat-line { background: rgba(0, 0, 0, 0.45); padding: 3px 8px; border-radius: 6px; margin-top: 3px; font-size: 14px; transition: opacity 0.6s; width: fit-content; max-width: 100%; }
 #chat-in { pointer-events: auto; width: 100%; margin-top: 6px; font: 14px var(--font); color: #fff; background: rgba(0, 0, 0, 0.7); border: 1px solid var(--gold); border-radius: 8px; padding: 7px 10px; outline: none; }
 .pause-online { font-size: 13px; color: #ffd98a; }
+
+/* ---------------- secret cheat menu ---------------- */
+.ch-panel { max-width: 760px; max-height: calc(100vh - 40px); overflow-y: auto; border-color: rgba(80, 255, 144, 0.8); }
+.ch-panel h2 { margin-bottom: 2px; }
+.ch-sub { margin: 0 0 10px; font-size: 13px; opacity: 0.65; font-style: italic; }
+.ch-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 14px; text-align: left; }
+.ch-grid button { font: inherit; color: #fff; cursor: pointer; border-radius: 11px; border: 1px solid rgba(255, 255, 255, 0.14); background: rgba(255, 255, 255, 0.06); padding: 8px 10px; display: flex; align-items: center; gap: 9px; transition: background 0.12s, border-color 0.12s, transform 0.08s; }
+.ch-grid button:hover:not(:disabled) { background: rgba(255, 255, 255, 0.12); }
+.ch-grid button:active:not(:disabled) { transform: scale(0.97); }
+.ch-grid button:disabled { opacity: 0.35; cursor: not-allowed; }
+.ch-grid .ci { font-size: 20px; width: 24px; text-align: center; flex: none; }
+.ch-tog .cn { flex: 1; font-weight: 700; font-size: 14px; line-height: 1.2; }
+.ch-tog small { display: block; font-weight: 400; font-size: 11px; opacity: 0.65; }
+.ch-tog .sw { flex: none; width: 30px; height: 17px; border-radius: 9px; background: rgba(255, 255, 255, 0.2); position: relative; transition: background 0.15s; }
+.ch-tog .sw::after { content: ""; position: absolute; left: 2px; top: 2px; width: 13px; height: 13px; border-radius: 50%; background: #fff; transition: transform 0.15s; }
+.ch-tog.on { border-color: rgba(80, 255, 144, 0.75); background: rgba(80, 255, 144, 0.14); }
+.ch-tog.on .sw { background: #3bd16f; }
+.ch-tog.on .sw::after { transform: translateX(13px); }
+.ch-act { font-size: 13px; font-weight: 700; }
+.ch-wave { display: flex; align-items: center; justify-content: center; gap: 10px; margin: 2px 0 8px; }
+.ch-wave input { width: 70px; font: inherit; font-weight: 700; text-align: center; color: #fff; background: rgba(255, 255, 255, 0.08); border: 1px solid rgba(255, 255, 255, 0.25); border-radius: 8px; padding: 5px; }
+@media (max-width: 640px) { .ch-grid { grid-template-columns: 1fr 1fr; } }
+#cheat-tag { margin-top: 6px; display: inline-block; font-size: 12px; font-weight: 700; color: #50ff90; background: rgba(0, 0, 0, 0.45); border: 1px solid rgba(80, 255, 144, 0.5); border-radius: 8px; padding: 2px 8px; }
+
+/* ---------------- scope (overrides) ---------------- */
+#scope { background: radial-gradient(circle at center, transparent 0 33.6vh, rgba(4, 10, 18, 0.55) 34vh, #000 34.4vh); }
+.scope-ring { border: 5px solid #0b1118; box-shadow: inset 0 0 60px 18px rgba(10, 40, 70, 0.55), inset 0 0 0 2px rgba(128, 232, 255, 0.35), 0 0 0 3px rgba(128, 232, 255, 0.12); background: radial-gradient(circle at 38% 32%, rgba(200, 240, 255, 0.07), transparent 45%), rgba(60, 160, 220, 0.06); }
+.scope-ring::before, .scope-ring::after { display: none; }
+.scope-ret { position: absolute; left: 50%; top: 50%; width: 68vh; height: 68vh; transform: translate(-50%, -50%); filter: drop-shadow(0 0 1px rgba(0, 0, 0, 0.9)); }
+.scope-dot { filter: drop-shadow(0 0 2px #8ff4ff); animation: scopeDot 1.6s ease-in-out infinite; }
+@keyframes scopeDot { 50% { opacity: 0.6; } }
+.scope-frost { position: absolute; left: 50%; top: 50%; width: 68vh; height: 68vh; transform: translate(-50%, -50%); border-radius: 50%; pointer-events: none; background: radial-gradient(circle, transparent 78%, rgba(200, 240, 255, 0.18) 92%, rgba(230, 250, 255, 0.35) 100%); }
+.ch-panel { padding: 22px 26px 18px; }
+.ch-grid.acts { grid-template-columns: repeat(4, 1fr); }
+.ch-grid.acts button { padding: 7px 8px; font-size: 12px; line-height: 1.2; }
+.ch-grid.acts .ci { font-size: 17px; width: 20px; }
+@media (max-width: 760px) { .ch-grid.acts { grid-template-columns: 1fr 1fr; } }

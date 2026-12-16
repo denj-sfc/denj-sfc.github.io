@@ -96,6 +96,47 @@ function mittens(g, right, left) {
   }
 }
 
+// ---- sights
+// glowing reticles drawn on canvas: a holo ring + dot, or a rocket chevron
+const reticleCache = {};
+function reticleMat(kind, color) {
+  const key = kind + color;
+  if (reticleCache[key]) return reticleCache[key];
+  const c = document.createElement('canvas'); c.width = c.height = 128;
+  const x = c.getContext('2d');
+  x.strokeStyle = x.fillStyle = '#fff';
+  x.shadowColor = '#fff'; x.shadowBlur = 6;
+  x.translate(64, 64);
+  if (kind === 'chevron') {
+    x.lineWidth = 6; x.lineJoin = 'round';
+    x.beginPath(); x.moveTo(-22, 16); x.lineTo(0, -4); x.lineTo(22, 16); x.stroke();
+    x.beginPath(); x.arc(0, -16, 4.5, 0, Math.PI * 2); x.fill();
+    for (const y of [30, 42]) { x.fillRect(-12, y, 24, 4); }
+  } else {
+    x.lineWidth = 4;
+    x.beginPath(); x.arc(0, 0, 46, 0, Math.PI * 2); x.stroke();
+    for (let i = 0; i < 4; i++) { x.rotate(Math.PI / 2); x.fillRect(-2, -58, 4, 12); }
+    x.beginPath(); x.arc(0, 0, 5.5, 0, Math.PI * 2); x.fill();
+  }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+  return (reticleCache[key] = new THREE.MeshBasicMaterial({ map: t, color, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false, side: THREE.DoubleSide }));
+}
+const glowDot = (g, color, x, y, z, r = 0.0042) => Mk(g, new THREE.SphereGeometry(r, 8, 6), new THREE.MeshBasicMaterial({ color, toneMapped: false }), x, y, z);
+// a little reflex sight: hood, tinted glass and a reticle centred at (x, y, z)
+function reflexSight(g, x, y, z, color, kind = 'dot', size = 1) {
+  const dark = mat(null, { color: 0x4e5866, metalness: 0.25, roughness: 0.5 });
+  const W = 0.068 * size, H = 0.056 * size, T = 0.006, D = 0.045;
+  Mk(g, new THREE.BoxGeometry(W + 0.012, 0.02, D + 0.03), dark, x, y - H / 2 - 0.012, z);
+  for (const s of [-1, 1]) Mk(g, new THREE.BoxGeometry(T, H + T, D), dark, x + s * (W / 2 + T / 2), y, z);
+  Mk(g, new THREE.BoxGeometry(W + 2 * T, T, D), dark, x, y + H / 2 + T / 2, z);
+  // front edge of the hood gets a festive trim
+  Mk(g, new THREE.BoxGeometry(W + 2 * T + 0.004, 0.006, 0.006), mat('gold', { metalness: 0.85, roughness: 0.25 }), x, y + H / 2 + T, z - D / 2);
+  const glass = new THREE.MeshStandardMaterial({ color: 0x9fd8ff, transparent: true, opacity: 0.14, roughness: 0.05, metalness: 0.4, depthWrite: false });
+  Mk(g, new THREE.PlaneGeometry(W, H), glass, x, y, z - D / 2 + 0.004);
+  const s = kind === 'chevron' ? 0.05 : 0.032;
+  return Mk(g, new THREE.PlaneGeometry(s * size, s * size), reticleMat(kind, color), x, y, z);
+}
+
 function vmPistol() {
   const g = new THREE.Group();
   const candy = mat('candy', { roughness: 0.3 });
@@ -106,15 +147,22 @@ function vmPistol() {
   Mk(g, new THREE.BoxGeometry(0.05, 0.15, 0.075), red, 0, -0.035, 0.0, 0.25);
   Mk(g, new THREE.CylinderGeometry(0.042, 0.042, 0.012, 20), candy, 0.031, 0.04, -0.05, 0, 0, Math.PI / 2);
   Mk(g, new THREE.TorusGeometry(0.03, 0.006, 6, 12, Math.PI), gold, 0, 0.0, -0.06, 0, Math.PI / 2, Math.PI);
-  Mk(g, new THREE.BoxGeometry(0.012, 0.02, 0.012), gold, 0, 0.097, -0.25);
-  Mk(g, new THREE.BoxGeometry(0.03, 0.018, 0.012), gold, 0, 0.097, -0.01);
+  // three-dot iron sights: front post in the rear notch
+  const blk = mat(null, { color: 0x3e444e, metalness: 0.25, roughness: 0.5 });
+  Mk(g, new THREE.BoxGeometry(0.007, 0.025, 0.012), blk, 0, 0.1, -0.258);
+  glowDot(g, 0xff4060, 0, 0.104, -0.2515, 0.0034);
+  Mk(g, new THREE.BoxGeometry(0.042, 0.012, 0.016), blk, 0, 0.094, -0.004);
+  for (const s of [-1, 1]) {
+    Mk(g, new THREE.BoxGeometry(0.012, 0.022, 0.016), blk, s * 0.0135, 0.104, -0.004);
+    glowDot(g, 0x50ff90, s * 0.0135, 0.105, 0.0045, 0.003);
+  }
   mittens(g, [0, -0.04, 0.035], [-0.035, -0.06, 0.0]);
-  return { g, muzzle: new THREE.Vector3(0, 0.055, -0.33), sightY: 0.097, hip: [0.27, -0.23, -0.5], ads: -0.34 };
+  return { g, muzzle: new THREE.Vector3(0, 0.055, -0.33), sightY: 0.105, hip: [0.27, -0.23, -0.5], ads: -0.33 };
 }
 function vmFlurry() {
   const g = new THREE.Group();
   const ice = mat('metal', { color: 0xcfeeff, metalness: 0.4, roughness: 0.35 });
-  const dark = mat('metal', { color: 0x3a4a5c, metalness: 0.7, roughness: 0.35 });
+  const dark = mat('metal', { color: 0x8a9ab0, metalness: 0.3, roughness: 0.45 });
   const snow = mat('snow', { roughness: 0.8 });
   Mk(g, new THREE.BoxGeometry(0.075, 0.09, 0.4), ice, 0, 0.05, -0.12);
   Mk(g, new THREE.CylinderGeometry(0.022, 0.026, 0.2, 10), dark, 0, 0.05, -0.41, Math.PI / 2);
@@ -123,11 +171,10 @@ function vmFlurry() {
   void drum;
   for (let i = 0; i < 6; i++) { const a = (i / 6) * Math.PI * 2; Mk(g, new THREE.SphereGeometry(0.026, 8, 6), snow, 0, -0.04 + Math.sin(a) * 0.05, -0.1 + Math.cos(a) * 0.05); }
   Mk(g, new THREE.BoxGeometry(0.05, 0.13, 0.06), dark, 0, -0.03, 0.03, 0.2);
-  Mk(g, new THREE.BoxGeometry(0.05, 0.06, 0.16), dark, 0, 0.04, 0.15);
-  Mk(g, new THREE.TorusGeometry(0.022, 0.005, 6, 14), dark, 0, 0.12, -0.08);
-  Mk(g, new THREE.BoxGeometry(0.006, 0.03, 0.006), dark, 0, 0.11, -0.3);
+  Mk(g, new THREE.BoxGeometry(0.04, 0.05, 0.16), dark, 0, 0.0, 0.15, -0.12);
+  const reticle = reflexSight(g, 0, 0.148, -0.08, 0xff3a4a, 'dot');
   mittens(g, [0, -0.04, 0.06], [-0.01, -0.0, -0.3]);
-  return { g, muzzle: new THREE.Vector3(0, 0.05, -0.52), sightY: 0.12, hip: [0.26, -0.24, -0.47], ads: -0.3 };
+  return { g, muzzle: new THREE.Vector3(0, 0.05, -0.52), sightY: 0.148, hip: [0.26, -0.24, -0.47], ads: -0.34, reticle };
 }
 function vmBauble() {
   const g = new THREE.Group();
@@ -137,12 +184,18 @@ function vmBauble() {
     Mk(g, new THREE.CylinderGeometry(0.024, 0.024, 0.55, 12), gold, s * 0.026, 0.06, -0.3, Math.PI / 2);
     Mk(g, new THREE.TorusGeometry(0.026, 0.007, 6, 12), mat(null, { color: 0xc0182a }), s * 0.026, 0.06, -0.575);
   }
-  Mk(g, new THREE.BoxGeometry(0.09, 0.08, 0.16), mat('metal', { color: 0x555560, metalness: 0.7, roughness: 0.4 }), 0, 0.045, -0.0);
+  Mk(g, new THREE.BoxGeometry(0.09, 0.08, 0.16), mat('metal', { color: 0x9a9aa8, metalness: 0.3, roughness: 0.45 }), 0, 0.045, -0.0);
   const pump = Mk(g, new THREE.BoxGeometry(0.08, 0.05, 0.16), wood, 0, 0.01, -0.28);
-  Mk(g, new THREE.BoxGeometry(0.06, 0.1, 0.3), wood, 0, -0.01, 0.2, 0.15);
-  Mk(g, new THREE.SphereGeometry(0.012, 6, 4), gold, 0, 0.09, -0.56);
+  Mk(g, new THREE.BoxGeometry(0.06, 0.09, 0.3), wood, 0, -0.05, 0.2, 0.15);
+  // vent rib with a glowing front bead, and a ghost ring on the receiver
+  const blk = mat(null, { color: 0x3e444e, metalness: 0.25, roughness: 0.5 });
+  Mk(g, new THREE.BoxGeometry(0.018, 0.008, 0.5), gold, 0, 0.088, -0.33);
+  Mk(g, new THREE.BoxGeometry(0.006, 0.012, 0.006), gold, 0, 0.095, -0.565);
+  glowDot(g, 0xffe070, 0, 0.102, -0.565, 0.0065);
+  Mk(g, new THREE.TorusGeometry(0.019, 0.0045, 8, 20), blk, 0, 0.102, -0.02);
+  Mk(g, new THREE.BoxGeometry(0.01, 0.018, 0.012), blk, 0, 0.08, -0.02);
   mittens(g, [0, -0.04, 0.06], [-0.0, -0.025, -0.28]);
-  return { g, muzzle: new THREE.Vector3(0, 0.06, -0.6), sightY: 0.09, hip: [0.26, -0.25, -0.45], ads: -0.32, pump };
+  return { g, muzzle: new THREE.Vector3(0, 0.06, -0.6), sightY: 0.102, hip: [0.26, -0.25, -0.45], ads: -0.38, pump };
 }
 function vmCandle() {
   const g = new THREE.Group();
@@ -153,10 +206,11 @@ function vmCandle() {
   const tip = Mk(g, new THREE.ConeGeometry(0.05, 0.12, 12), gold, 0, 0.07, -0.58, -Math.PI / 2);
   Mk(g, new THREE.BoxGeometry(0.045, 0.13, 0.06), mat(null, { color: 0x2a2a2a }), 0, -0.04, -0.05, 0.2);
   Mk(g, new THREE.BoxGeometry(0.04, 0.1, 0.05), mat(null, { color: 0x2a2a2a }), 0, -0.02, -0.33, 0.1);
-  Mk(g, new THREE.BoxGeometry(0.008, 0.05, 0.008), gold, -0.03, 0.155, -0.42);
-  Mk(g, new THREE.TorusGeometry(0.02, 0.004, 6, 12), gold, -0.03, 0.165, -0.1);
+  // side-mounted sight so the tube sits off to the right instead of filling the view
+  Mk(g, new THREE.BoxGeometry(0.06, 0.014, 0.04), mat(null, { color: 0x2a2a2a }), -0.075, 0.085, -0.12);
+  const reticle = reflexSight(g, -0.115, 0.118, -0.12, 0x50ff90, 'chevron', 1.1);
   mittens(g, [0, -0.06, -0.03], [0.0, -0.04, -0.33]);
-  return { g, muzzle: new THREE.Vector3(0, 0.07, -0.6), sightY: 0.165, sightX: -0.03, hip: [0.28, -0.26, -0.43], ads: -0.3, tip };
+  return { g, muzzle: new THREE.Vector3(0, 0.07, -0.6), sightY: 0.118, sightX: -0.115, hip: [0.28, -0.26, -0.43], ads: -0.36, tip, reticle };
 }
 function vmIcicle() {
   const g = new THREE.Group();
@@ -171,6 +225,8 @@ function vmIcicle() {
   Mk(g, new THREE.BoxGeometry(0.05, 0.08, 0.2), knit(), 0, 0.03, 0.22);
   Mk(g, new THREE.CylinderGeometry(0.025, 0.025, 0.22, 12), dark, 0, 0.13, -0.04, Math.PI / 2);
   Mk(g, new THREE.CylinderGeometry(0.03, 0.025, 0.03, 12), dark, 0, 0.13, -0.16, Math.PI / 2);
+  Mk(g, new THREE.CircleGeometry(0.022, 16), new THREE.MeshBasicMaterial({ color: 0x3aa8d8, toneMapped: false }), 0, 0.13, 0.071);
+  Mk(g, new THREE.CircleGeometry(0.027, 16), new THREE.MeshStandardMaterial({ color: 0x80e8ff, metalness: 0.9, roughness: 0.05, emissive: 0x1a5070 }), 0, 0.13, -0.176, 0, Math.PI, 0);
   for (let i = 0; i < 3; i++) Mk(g, new THREE.ConeGeometry(0.015, 0.08, 5), ice, Math.cos(i * 2.1) * 0.04, 0.06 + Math.sin(i * 2.1) * 0.04, -0.2, -Math.PI / 2 + 0.3, 0, 0);
   mittens(g, [0, -0.04, 0.09], [-0.0, 0.0, -0.22]);
   return { g, muzzle: new THREE.Vector3(0, 0.06, -0.76), sightY: 0.13, hip: [0.26, -0.24, -0.46], ads: -0.25, core };
@@ -365,7 +421,7 @@ export class Arsenal {
   fire() {
     const g = this.game, w = this.def, P = g.player, cam = g.camera;
     const a = this.ammo[this.cur];
-    a.mag--;
+    if (!g.cheat('ammo')) a.mag--;
     this.fireCd = 60 / (w.rpm * g.fireRateMul());
     cam.getWorldDirection(_f);
     _r.set(1, 0, 0).applyQuaternion(cam.quaternion);
@@ -374,6 +430,7 @@ export class Arsenal {
     const moveF = Math.min(1, Math.hypot(P.vel.x, P.vel.z) / 7);
     let spread = THREE.MathUtils.lerp(w.spread, w.adsSpread, this.ads) + moveF * w.moveSpread * (1 - this.ads * 0.6) + this.bloom + (P.onGround ? 0 : 0.03);
     if (w.scope && this.ads < 0.9) spread += 0.03;
+    if (P.crouching) spread *= 0.75;
     this.bloom = Math.min(0.06, this.bloom + w.bloom);
     // world-space muzzle point for tracers (approximate gun position in front of camera)
     const muzzle = this.muzzleWorld();
@@ -492,9 +549,12 @@ export class Arsenal {
       const bt = raySphere(origin.x, origin.y, origin.z, dir.x, dir.y, dir.z, c.x, c.y, c.z, e.T.height * e.scale * 0.75 + 0.6);
       if (bt < 0 || bt > wt + 3) continue;
       let best = Infinity, head = false;
+      const big = e.bigHead;
       for (const h of e.hits) {
         e.hitSphereWorld(h, _o);
-        const t = raySphere(origin.x, origin.y, origin.z, dir.x, dir.y, dir.z, _o.x, _o.y, _o.z, h.r);
+        let r = h.r;
+        if (big && h.head) { _o.y += h.r * 0.9; r *= 2; }
+        const t = raySphere(origin.x, origin.y, origin.z, dir.x, dir.y, dir.z, _o.x, _o.y, _o.z, r);
         if (t >= 0 && t < best) { best = t; head = h.head; }
       }
       if (best < wt) hits.push({ e, t: best, head, point: origin.clone().addScaledVector(dir, best) });
@@ -543,7 +603,8 @@ export class Arsenal {
 
   throwGrenade() {
     const g = this.game, P = g.player, cam = g.camera;
-    this.grenades--; this.grenT = 0.6;
+    if (!g.cheat('ammo')) this.grenades--;
+    this.grenT = 0.6;
     cam.getWorldDirection(_f);
     const start = cam.localToWorld(new THREE.Vector3(-0.2, -0.1, -0.5));
     const v = _f.clone().multiplyScalar(18); v.y += 4; v.add(P.vel.clone().multiplyScalar(0.5));
@@ -574,6 +635,9 @@ export class Arsenal {
     const spr = P.sprinting && this.meleeT <= 0 ? 1 : 0;
     this.sprintK = THREE.MathUtils.lerp(this.sprintK || 0, spr, Math.min(1, dt * 8));
     x += this.sprintK * 0.02; y -= this.sprintK * 0.05; rx -= this.sprintK * 0.3; ry += this.sprintK * 0.7;
+    // sliding: the gun tips over to the side
+    this.slideK = THREE.MathUtils.lerp(this.slideK || 0, P.slideT > 0 ? 1 - ads * 0.7 : 0, Math.min(1, dt * 10));
+    x -= this.slideK * 0.04; y -= this.slideK * 0.02; rz += this.slideK * 0.4;
     // reload dip
     if (this.reloading && !w.shellReload) {
       const t = 1 - this.reloadT / this.reloadMax;
@@ -601,6 +665,7 @@ export class Arsenal {
     this.root.position.set(x + bx + this.sway.x, y + by + this.sway.y, z);
     this.root.rotation.set(rx + this.sway.y * 2, ry + this.sway.x * 2, rz + this.sway.x * 1.5);
     vm.g.visible = !(w.scope && ads > 0.85);
+    if (vm.reticle) vm.reticle.material.opacity = 0.25 + ads * 0.75;
     if (vm.tip) vm.tip.visible = this.ammo.candle.mag > 0 && !(this.reloading && this.cur === 'candle');
     if (vm.core) vm.core.color.setHSL(0.53, 1, 0.55 + Math.sin(performance.now() * 0.006) * 0.15);
     // muzzle flash

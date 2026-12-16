@@ -20,11 +20,45 @@ export class Player {
     this.dead = false; this.lastHurt = 0; this.onIce = false;
     this.regenDelay = 0;
     this.downed = false; this.bleedT = 0;
+    // crouch / slide
+    this.crouching = false; this.slideT = 0; this.slideAge = 0; this.slideCd = 0; this.slideBuf = 0;
+    this.slideChain = 0; this.slideChainT = 0; this.momentumT = 0; this.slideRoll = 0;
+    this.eyeNow = this.eyeH; this.slideHit = new Set(); this.sprayT = 0;
   }
   get alive() { return !this.dead && !this.downed; }
-  get height() { return this.downed ? 0.8 : 1.75; }
+  get sliding() { return this.slideT > 0; }
+  // 0 standing, 1 crouched, 2 sliding (sent to teammates for the avatar's pose)
+  get pose() { return this.slideT > 0 ? 2 : this.crouching ? 1 : 0; }
+  get height() { return this.downed ? 0.8 : this.slideT > 0 ? 0.95 : this.crouching ? 1.25 : 1.75; }
   set height(v) { /* fixed */ }
-  eye() { return new THREE.Vector3(this.pos.x, this.pos.y + (this.downed ? 0.6 : this.eyeH), this.pos.z); }
+  eye() { return new THREE.Vector3(this.pos.x, this.pos.y + (this.downed ? 0.6 : this.eyeNow), this.pos.z); }
+
+  // ---- sliding: sprint + C. Press C again to slide-cancel (stand up at full speed),
+  // or jump out of it to carry the speed into the air.
+  startSlide() {
+    const g = this.game, hs = Math.hypot(this.vel.x, this.vel.z);
+    const dx = this.vel.x / hs, dz = this.vel.z / hs;
+    // chaining slides back to back gives less and less of a boost
+    const boost = [4.4, 2.8, 1.4, 0.5][Math.min(3, this.slideChain)];
+    const ns = Math.min(g.cheat('speed') ? 22 : 15.5, Math.max(hs, 9) + boost);
+    this.vel.x = dx * ns; this.vel.z = dz * ns;
+    this.slideT = 1.05; this.slideAge = 0; this.slideBuf = 0;
+    this.slideChain++; this.slideChainT = 1.8;
+    this.slideHit.clear();
+    audio.play('slide');
+    g.fx.puff(this.pos.clone().setY(this.pos.y + 0.2), 0xffffff, 8, 1.2, 0.6);
+  }
+  endSlide(cancel) {
+    if (this.slideT <= 0) return;
+    this.slideT = 0;
+    this.slideCd = cancel ? 0.06 : 0.22;
+    if (cancel) {
+      // slide-cancel: pop straight back up, keep the speed and go right back to sprinting
+      this.momentumT = 0.75;
+      audio.play('slideCancel');
+      this.game.fx.puff(this.pos.clone().setY(this.pos.y + 0.3), 0xffffff, 5, 0.8, 0.4);
+    }
+  }
   push(x, y, z) { this.vel.x += x; this.vel.y += y; this.vel.z += z; if (y > 0) this.onGround = false; }
 
   // ---- online co-op: go down instead of dying, teammates can revive
@@ -32,6 +66,7 @@ export class Player {
     const g = this.game;
     this.downed = true; this.hp = 0; this.armor = 0; this.bleedT = 30;
     this.vel.x *= 0.2; this.vel.z *= 0.2;
+    this.slideT = 0; this.crouching = false;
     g.stats.downs++;
     g.arsenal.equip('pistol');
     g.hud.banner("You're down!", 'Crawl to safety. A teammate can revive you (hold E).', 3);
@@ -79,7 +114,24 @@ export class Player {
     const wl = Math.hypot(wx, wz);
     if (wl > 0) { wx /= wl; wz /= wl; }
     const ar = g.arsenal;
-    this.sprinting = g.locked && !this.downed && (input.down.has('ShiftLeft') || input.down.has('ShiftRight')) && f > 0 && ar.ads < 0.3 && !ar.reloading;
+    const canAct = g.locked && !this.downed;
+    const shift = canAct && (input.down.has('ShiftLeft') || input.down.has('ShiftRight'));
+    const crouchHeld = canAct && input.down.has('KeyC');
+    const crouchTap = canAct && input.pressed('KeyC');
+    this.momentumT -= dt; this.slideCd -= dt; this.slideBuf -= dt;
+    if ((this.slideChainT -= dt) <= 0) this.slideChain = 0;
+    // after a slide-cancel you're sprinting again without having to re-press shift
+    this.sprinting = this.slideT <= 0 && (shift || (this.momentumT > 0 && canAct)) && f > 0 && ar.ads < 0.3 && !ar.reloading;
+    // slide: tap crouch while running fast; in the air it waits for the landing
+    const hs0 = Math.hypot(this.vel.x, this.vel.z);
+    if (this.slideT > 0) {
+      if (crouchTap && this.slideAge > 0.12) this.endSlide(true);
+    } else if ((crouchTap || this.slideBuf > 0) && hs0 > 5.6 && this.slideCd <= 0 && (this.sprinting || hs0 > 7.5 || this.momentumT > 0)) {
+      if (this.onGround) this.startSlide();
+      else if (crouchTap) this.slideBuf = 0.35;
+    }
+    if (this.slideT > 0) this.sprinting = false;
+    this.crouching = crouchHeld && this.slideT <= 0 && !this.sprinting && !this.downed;
     let speed = 6.6 * g.moveMul();
     if (this.downed) {
       speed *= 0.25;
@@ -87,12 +139,14 @@ export class Player {
       if (!g.mp?.reviver()) { this.bleedT -= dt; if (this.bleedT <= 0) { this.bleedOut(); return; } }
     }
     if (this.sprinting) speed *= 1.45;
+    if (this.crouching) speed *= 0.5;
     speed *= 1 - ar.ads * 0.45;
     this.onIce = W.pond && this.pos.y < 0.1 && Math.hypot(this.pos.x - W.pond.x, this.pos.z - W.pond.z) < W.pond.r;
 
     // dash
     this.dashCd -= dt;
     if (g.locked && !this.downed && input.pressed('KeyQ') && this.dashCd <= 0) {
+      this.endSlide(false);
       let dx = wx, dz = wz;
       if (!wl) { dx = -sy; dz = -cy; }
       this.vel.x = dx * 21; this.vel.z = dz * 21;
@@ -103,8 +157,11 @@ export class Player {
       g.hud.dashUsed();
     }
     if (this.dashT > 0) this.dashT -= dt;
+    else if (this.slideT > 0) this.updateSlide(dt, wx, wz, wl);
     else {
-      const accel = this.onGround ? (this.onIce ? 1.6 : 13) : 2.4;
+      let accel = this.onGround ? (this.onIce ? 1.6 : 13) : 2.4;
+      // fresh out of a slide-cancel: bleed the extra speed off slowly
+      if (this.momentumT > 0 && this.onGround && Math.hypot(this.vel.x, this.vel.z) > speed) accel = Math.min(accel, 2.2);
       const tx = wx * speed, tz = wz * speed;
       if (this.onGround || wl > 0) {
         const k = Math.min(1, accel * dt);
@@ -121,10 +178,17 @@ export class Player {
     this.jumpBuf -= dt; this.coyote -= dt;
     if (g.locked && !this.downed && input.pressed('Space')) this.jumpBuf = 0.15;
     if (this.jumpBuf > 0 && (this.onGround || this.coyote > 0)) {
-      this.vel.y = 7.4; this.onGround = false; this.coyote = 0; this.jumpBuf = 0;
+      const moon = g.cheat('moon');
+      if (this.slideT > 0) {
+        // slide-jump: keep (and slightly add to) the slide's speed
+        this.endSlide(false);
+        this.slideCd = 0.1; this.momentumT = 0.6;
+        this.vel.x *= 1.05; this.vel.z *= 1.05;
+      }
+      this.vel.y = moon ? 11 : 7.4; this.onGround = false; this.coyote = 0; this.jumpBuf = 0;
       audio.play('jump', { vol: 0.6 });
     }
-    this.vel.y -= 21 * dt;
+    this.vel.y -= (g.cheat('moon') ? 7 : 21) * dt;
     // integrate with sub-steps so fast motion (dashes, rocket jumps) can't tunnel
     const wasGround = this.onGround;
     const fallV = this.vel.y;
@@ -156,15 +220,19 @@ export class Player {
 
     // head bob + footsteps
     const hs = Math.hypot(this.vel.x, this.vel.z);
-    if (this.onGround && hs > 0.5) {
+    if (this.onGround && hs > 0.5 && this.slideT <= 0) {
       const prev = this.stepPhase;
       this.bob += dt * hs * 1.25;
       this.stepPhase = Math.floor(this.bob / Math.PI);
-      if (this.stepPhase !== prev) audio.play('step', { vol: this.sprinting ? 0.7 : 0.45, pitch: this.onIce ? 1.8 : 0.9 + Math.random() * 0.2 });
+      if (this.stepPhase !== prev) audio.play('step', { vol: this.sprinting ? 0.7 : this.crouching ? 0.25 : 0.45, pitch: this.onIce ? 1.8 : 0.9 + Math.random() * 0.2 });
     }
     // camera height eases after step-ups and landings
     this.landK = Math.max(0, this.landK - dt * 4);
-    const targetY = this.pos.y + (this.downed ? 0.55 : this.eyeH) - this.landK * 0.15;
+    // eye height: standing, crouched or sliding (popping up after a cancel is snappy)
+    const eyeT = this.downed ? 0.55 : this.slideT > 0 ? 0.86 : this.crouching ? 1.08 : this.eyeH;
+    this.eyeNow = THREE.MathUtils.lerp(this.eyeNow, eyeT, Math.min(1, dt * (this.momentumT > 0 ? 22 : 13)));
+    this.slideRoll = THREE.MathUtils.lerp(this.slideRoll, this.slideT > 0 ? 0.075 : 0, Math.min(1, dt * 10));
+    const targetY = this.pos.y + this.eyeNow - this.landK * 0.15;
     this.camY = Math.abs(this.camY - targetY) > 1 ? targetY : THREE.MathUtils.lerp(this.camY, targetY, Math.min(1, dt * 18));
     // slow regen when not hurt for a while (only up to half health)
     this.regenDelay -= dt;
@@ -172,8 +240,49 @@ export class Player {
     if (this.regenDelay <= 0 && this.hp < regenCap && !this.downed) this.hp = Math.min(regenCap, this.hp + dt * 4);
   }
 
+  // slide physics: friction, a little steering, and bowling over anything in the way
+  updateSlide(dt, wx, wz, wl) {
+    const g = this.game;
+    this.slideT -= dt; this.slideAge += dt;
+    let hs = Math.hypot(this.vel.x, this.vel.z);
+    if (this.onGround) hs = Math.max(0, hs - (this.onIce ? 1.2 : 8.5) * dt);
+    let a = Math.atan2(this.vel.x, this.vel.z);
+    if (wl > 0) {
+      let d = Math.atan2(wx, wz) - a;
+      while (d > Math.PI) d -= Math.PI * 2;
+      while (d < -Math.PI) d += Math.PI * 2;
+      if (Math.abs(d) < 2.2) a += Math.max(-1.9 * dt, Math.min(1.9 * dt, d));
+    }
+    this.vel.x = Math.sin(a) * hs; this.vel.z = Math.cos(a) * hs;
+    // snow spray
+    if ((this.sprayT -= dt) <= 0 && this.onGround) {
+      this.sprayT = 0.035;
+      g.fx.burst(this.pos.clone().setY(this.pos.y + 0.1), { count: 2, color: 0xffffff, speed: 2.5, size: 0.14, life: 0.45, dir: { x: -this.vel.x * 0.15, y: 0.9, z: -this.vel.z * 0.15 }, spread: 0.9, gravity: 6 });
+    }
+    // slide tackle
+    if (g.state === 'playing' && hs > 6) {
+      for (const e of g.enemies.list) {
+        if (e.dead || this.slideHit.has(e)) continue;
+        const dx = e.pos.x - this.pos.x, dz = e.pos.z - this.pos.z;
+        if (dx * dx + dz * dz > (e.radius + 0.85) ** 2) continue;
+        this.slideHit.add(e);
+        const dir = new THREE.Vector3(this.vel.x, 0.25, this.vel.z).normalize();
+        const pt = e.center.clone();
+        const dmg = 35 * g.damageMul();
+        e.hurt(dmg, { point: pt, dir, knock: e.T.boss ? 2 : 8, weapon: 'melee' });
+        g.fx.number(pt, dmg, 'normal');
+        g.fx.burst(pt, { count: 10, color: e.T.gib, speed: 5, size: 0.14 });
+        g.hud.hitmarker(false, false);
+        audio.play('meleeHit');
+        g.shake(0.12);
+        this.vel.x *= 0.85; this.vel.z *= 0.85;
+      }
+    }
+    if (hs < 4.2 || this.slideT <= 0) this.endSlide(false);
+  }
+
   applyCamera(cam, shake) {
-    const bobAmt = this.onGround ? Math.min(1, Math.hypot(this.vel.x, this.vel.z) / 7) * (1 - this.game.arsenal.ads * 0.8) : 0;
+    const bobAmt = this.onGround && this.slideT <= 0 ? Math.min(1, Math.hypot(this.vel.x, this.vel.z) / 7) * (1 - this.game.arsenal.ads * 0.8) : 0;
     const by = Math.abs(Math.sin(this.bob)) * 0.06 * bobAmt;
     const bx = Math.cos(this.bob) * 0.03 * bobAmt;
     const ar = this.game.arsenal;
@@ -181,14 +290,14 @@ export class Player {
     cam.rotation.order = 'YXZ';
     cam.rotation.y = this.yaw + ar.recoilYaw + shake.x;
     cam.rotation.x = this.pitch + ar.recoil + shake.y;
-    cam.rotation.z = shake.z + bx * 0.3 - (this.dashT > 0 ? 0.03 : 0);
+    cam.rotation.z = shake.z + bx * 0.3 - (this.dashT > 0 ? 0.03 : 0) + this.slideRoll;
     cam.translateX(bx);
   }
 
   hurt(dmg, from, knock = 0, opts = {}) {
     const g = this.game;
     if (this.dead || this.downed || g.state !== 'playing' || dmg <= 0) return;
-    if (g.settings.god || this.invT > 0) return;
+    if (g.settings.god || g.cheat('god') || this.invT > 0) return;
     let d = dmg;
     if (this.armor > 0) {
       const absorbed = Math.min(this.armor, d * (g.gifts.has('tinsel') ? 0.8 : 0.6));
@@ -219,6 +328,6 @@ export class Player {
       this.hp = 0; this.dead = true; g.gameOver();
     }
   }
-  get dashMax() { return this.game.gifts.has('sleigh') ? 1.1 : 2.2; }
+  get dashMax() { return this.game.cheat('dash') ? 0.15 : this.game.gifts.has('sleigh') ? 1.1 : 2.2; }
   heal(n) { this.hp = Math.min(this.maxHp, this.hp + n); }
 }

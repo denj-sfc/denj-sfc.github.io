@@ -85,8 +85,10 @@ export class Hud {
     const ch = this.el.crosshair.children;
     ch[0].style.top = -(gap + 9) + 'px'; ch[1].style.top = gap + 'px'; ch[2].style.left = -(gap + 9) + 'px'; ch[3].style.left = gap + 'px';
     const scoped = w.scope && A.ads > 0.85;
-    this.el.crosshair.style.opacity = A.ads > 0.6 && w.id !== 'bauble' ? (scoped ? 0 : 0.35) : 1;
+    // the weapons have proper sights now, so the crosshair gets out of the way when aiming
+    this.el.crosshair.style.opacity = scoped ? 0 : Math.max(0, 1 - A.ads * 1.8).toFixed(2);
     this.set('scope', scoped, (v) => this.el.scope.classList.toggle('hidden', !v));
+    this.set('cheated', !!g.cheated && !g.mp, (v) => document.getElementById('cheat-tag').classList.toggle('hidden', !v));
     // hitmarker
     if (this.hitT > 0) { this.hitT -= dt; this.el.hitmarker.style.opacity = Math.min(1, this.hitT * 6); }
     // hurt + frost

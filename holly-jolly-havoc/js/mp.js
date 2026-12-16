@@ -68,7 +68,7 @@ export class Session {
     const P = this.game.player, g = this.game;
     const s = P.dead ? 2 : P.downed ? 1 : 0;
     return [r2(P.pos.x), r2(P.pos.y), r2(P.pos.z), r2(P.yaw), r2(P.pitch), WEAPON_ORDER.indexOf(g.arsenal.cur), s, Math.ceil(P.hp), P.maxHp,
-      g.score, g.stats.kills, g.stats.downs, g.stats.revives, this.reviveTarget ? this.reviveTarget.id : 0, P.onGround ? 1 : 0, r2(P.vel.x), r2(P.vel.z)];
+      g.score, g.stats.kills, g.stats.downs, g.stats.revives, this.reviveTarget ? this.reviveTarget.id : 0, P.onGround ? 1 : 0, r2(P.vel.x), r2(P.vel.z), P.pose];
   }
 
   update(dt) {

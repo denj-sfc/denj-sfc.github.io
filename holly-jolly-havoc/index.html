@@ -59,6 +59,8 @@
             <tr><td><kbd>RMB</kbd></td><td>Aim down sights / scope</td></tr>
             <tr><td><kbd>Space</kbd></td><td>Jump</td></tr>
             <tr><td><kbd>Shift</kbd></td><td>Sprint</td></tr>
+            <tr><td><kbd>C</kbd></td><td>Crouch (steadier aim) · tap while sprinting to <b>slide</b></td></tr>
+            <tr><td><kbd>C</kbd> / <kbd>Space</kbd> mid-slide</td><td>Slide-cancel back to a sprint / slide-jump</td></tr>
             <tr><td><kbd>Q</kbd></td><td>Sleigh dash</td></tr>
             <tr><td><kbd>R</kbd></td><td>Reload</td></tr>
             <tr><td><kbd>1</kbd>–<kbd>5</kbd> / <kbd>Wheel</kbd></td><td>Switch weapon</td></tr>
@@ -115,6 +117,21 @@
     </div>
   </div>
 
+  <!-- ============ secret cheat menu ============ -->
+  <div id="cheats" class="screen dim hidden">
+    <div class="panel ch-panel">
+      <h2>🎅 Santa's Secret Workshop</h2>
+      <p class="ch-sub">Shh… elves only.</p>
+      <h3>Toggles</h3>
+      <div id="ch-toggles" class="ch-grid"></div>
+      <h3>Naughty buttons</h3>
+      <div id="ch-actions" class="ch-grid acts"></div>
+      <div class="ch-wave"><label for="ch-wave">Warp to wave</label><input id="ch-wave" type="number" min="1" max="99" value="10"><button id="ch-wave-go" class="btn small">Go</button></div>
+      <p id="ch-note" class="note"></p>
+      <div class="row"><button id="ch-off" class="btn green">All off</button><button id="ch-close" class="btn">Close</button></div>
+    </div>
+  </div>
+
   <!-- ============ HUD ============ -->
   <div id="hud" class="hidden">
     <div id="dmg-layer"></div>
@@ -122,7 +139,18 @@
     <div id="hurt"></div>
     <div id="pickup-flash"></div>
     <div id="splats"></div>
-    <div id="scope" class="hidden"><div class="scope-ring"></div></div>
+    <div id="scope" class="hidden">
+      <div class="scope-ring"></div>
+      <svg class="scope-ret" viewBox="-100 -100 200 200" aria-hidden="true">
+        <g stroke="#c8f6ff" fill="none" stroke-linecap="square">
+          <path d="M-100 0H-30M30 0H100M0 30V100" stroke-width="3.4" />
+          <path d="M-30 0H-2.5M2.5 0H30M0 -100V-2.5M0 2.5V30" stroke-width="0.55" />
+          <path d="M-7 -1.6V1.6M-14 -2.2V2.2M-21 -1.6V1.6M7 -1.6V1.6M14 -2.2V2.2M21 -1.6V1.6M-1.6 7H1.6M-2.2 14H2.2M-1.6 21H1.6M-1.6 -7H1.6M-2.2 -14H2.2M-1.6 -21H1.6" stroke-width="0.5" />
+        </g>
+        <circle r="1.05" fill="#8ff4ff" class="scope-dot" />
+      </svg>
+      <div class="scope-frost"></div>
+    </div>
     <div id="dir-layer"></div>
 
     <div id="crosshair"><i class="t"></i><i class="b"></i><i class="l"></i><i class="r"></i><i class="dot"></i></div>
@@ -133,6 +161,7 @@
       <div class="cookies">🍪 <span id="h-cookies">0</span></div>
       <div id="combo" class="combo hidden"><span id="h-combo">x2</span><div class="combo-bar"><div id="h-combo-fill"></div></div></div>
       <div id="team" class="hidden"></div>
+      <div id="cheat-tag" class="hidden">🎅 Cheats on</div>
     </div>
 
     <div id="top-center">

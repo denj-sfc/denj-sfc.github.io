@@ -4,6 +4,7 @@ import { Game } from './game.js';
 import { Input } from './input.js';
 import { audio } from './audio.js';
 import { setupMultiplayer } from './lobby.js';
+import { Cheats } from './cheats.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -39,6 +40,7 @@ await new Promise((r) => setTimeout(r, 0));
 const game = new Game(renderer, settings);
 const input = new Input(canvas);
 game.input = input;
+game.cheats = new Cheats(game, input);
 window.HJH = { game, THREE };
 
 // warm up shaders so the first frame of play doesn't hitch
@@ -154,6 +156,7 @@ $('shop-go').addEventListener('click', () => game.closeShop(true));
 $('btn-again').addEventListener('click', () => (game.mp ? MP.backToLobby() : play()));
 $('btn-menu').addEventListener('click', () => (game.mp ? MP.leave() : toMenu()));
 function toMenu() {
+  game.cheats.close(false);
   input.unlock();
   game.state = 'menu';
   game.paused = false;

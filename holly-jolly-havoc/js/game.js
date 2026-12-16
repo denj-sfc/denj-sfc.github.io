@@ -139,10 +139,12 @@ export class Game {
   }
 
   // ------------------------------------------------------------ modifiers
-  damageMul() { return (1 + this.up.dmg * 0.15) * (this.powers.naughty > 0 ? 2 : 1); }
-  fireRateMul() { return this.powers.sugar > 0 ? 1.5 : 1; }
-  reloadMul() { return Math.pow(0.88, this.up.reload) * (this.powers.sugar > 0 ? 0.6 : 1); }
-  moveMul() { return (1 + this.up.speed * 0.07) * (this.powers.sugar > 0 ? 1.3 : 1); }
+  damageMul() { return (1 + this.up.dmg * 0.15) * (this.powers.naughty > 0 ? 2 : 1) * (this.cheat('onehit') ? 100 : 1); }
+  fireRateMul() { return (this.powers.sugar > 0 ? 1.5 : 1) * (this.cheat('rapid') ? 2.5 : 1); }
+  reloadMul() { return Math.pow(0.88, this.up.reload) * (this.powers.sugar > 0 ? 0.6 : 1) * (this.cheat('rapid') ? 0.05 : 1); }
+  moveMul() { return (1 + this.up.speed * 0.07) * (this.powers.sugar > 0 ? 1.3 : 1) * (this.cheat('speed') ? 1.6 : 1); }
+  // secret cheat menu (solo only)
+  cheat(k) { return !this.mp && !!this.cheats?.on[k]; }
   fovScale() { return this.camera.fov / this.settings.fov; }
   comboMul() { return 1 + Math.min(this.combo, this.gifts.has('keeper') ? 30 : 20) * 0.1; }
   comboTime() { return this.gifts.has('keeper') ? 5 : 3; }
@@ -157,7 +159,7 @@ export class Game {
     if (G.has('frost') && (e.slowT > 0 || e.frozenT > 0)) m *= 1.35;
     return m;
   }
-  get modal() { return this.shopOpen || this.gifts.open; }
+  get modal() { return this.shopOpen || this.gifts.open || !!this.cheats?.open; }
 
   // ------------------------------------------------------------ online helpers
   get isHost() { return !!this.mp && this.mp.isHost; }
@@ -216,6 +218,7 @@ export class Game {
     this.powers = { sugar: 0, naughty: 0, cookies: 0 };
     this.stats = { kills: 0, shots: 0, hits: 0, headshots: 0, damageTaken: 0, elites: 0, bosses: 0, flawless: 0, downs: 0, revives: 0, start: performance.now() };
     this.waveDmgStart = 0; this.miracleUsed = false;
+    this.cheated = false;
     this.startBest = this.loadBest();
     this.state = 'playing';
     this.shopOpen = false;
@@ -421,7 +424,7 @@ export class Game {
     $('go-stats').innerHTML = cards.map(([k, v]) => `<div class="stat-c"><b>${v}</b><span>${k}</span></div>`).join('');
     $('go-best').classList.toggle('hidden', !best);
     const gifts = this.gifts.summary();
-    $('go-gifts').textContent = gifts ? `Gifts: ${gifts}` : '';
+    $('go-gifts').textContent = (gifts ? `Gifts: ${gifts}` : '') + (this.cheated ? `${gifts ? ' · ' : ''}🎅 Cheats used: score not saved` : '');
     setTimeout(() => { $('gameover').classList.remove('hidden'); this.hud.show(false); }, 1600);
   }
 
@@ -431,7 +434,7 @@ export class Game {
   // Saves progress whenever it beats the stored record; on the final call reports
   // whether this run beat the record that existed when the run started.
   saveBest(final) {
-    if (this.mp) return false; // online runs don't count towards solo records
+    if (this.mp || this.cheated) return false; // online and cheated runs don't count towards solo records
     const prev = this.loadBest();
     if (this.score > 0 && (!prev || this.score > prev.score)) {
       try { localStorage.setItem('hjh-best-' + this.difficulty, JSON.stringify({ score: this.score, wave: this.waves.wave })); } catch { /* ignore */ }
@@ -496,6 +499,7 @@ export class Game {
           if (input.pressed('KeyB')) this.openShop();
           if (input.pressed('KeyN') && !this.waves.active && this.gifts.pendingT <= 0) this.skipBreak();
         }
+        if (this.cheats) this.cheats.update(dt);
         this.player.update(dt);
         // aim with this frame's view, not last frame's
         this.player.applyCamera(this.camera, this.shakeV);
@@ -541,7 +545,7 @@ export class Game {
       }
       // FOV: ADS zoom
       const w = this.arsenal.def;
-      const targetFov = this.settings.fov * THREE.MathUtils.lerp(1, w.adsFov, this.arsenal.ads) * (this.player.sprinting ? 1.06 : 1) * (this.player.dashT > 0 ? 1.1 : 1);
+      const targetFov = this.settings.fov * THREE.MathUtils.lerp(1, w.adsFov, this.arsenal.ads) * (this.player.sprinting ? 1.06 : 1) * (this.player.dashT > 0 ? 1.1 : 1) * (this.player.slideT > 0 ? 1.09 : 1);
       if (Math.abs(this.camera.fov - targetFov) > 0.01) {
         this.camera.fov = THREE.MathUtils.lerp(this.camera.fov, targetFov, Math.min(1, dt * 14));
         this.camera.updateProjectionMatrix();

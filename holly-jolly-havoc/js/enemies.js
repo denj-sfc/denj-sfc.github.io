@@ -587,6 +587,9 @@ export class Enemy {
     }
     if (this.eliteStar) { this.eliteStar.rotation.y += dt * 3; this.eliteStar.position.y = T.height * this.scale + 0.3 + Math.sin(this.age * 4) * 0.1; }
     if (this.bar) this.bar.quaternion.copy(g.camera.quaternion);
+    // cheat: big head mode
+    const big = g.cheat('bighead');
+    if (big !== !!this.bigHead && this.parts.head) { this.bigHead = big; this.parts.head.scale.setScalar(big ? 2.1 : 1); }
     if (this.burnT > 0 && Math.random() < dt * 14) g.fx.burst(this.center, { count: 1, color: Math.random() < 0.5 ? 0xff8020 : 0xffd040, speed: 1.5, size: 0.25, life: 0.45, glow: true, gravity: -3 });
     if (this.frozenT > 0) return;
     if (this.key === 'reindeer') {

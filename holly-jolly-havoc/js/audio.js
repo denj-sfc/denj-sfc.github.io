@@ -129,6 +129,8 @@ const SFX = {
   jump(t, o) { nz(t, o, 0.12, 0.25, 'bandpass', 1400, 900, 1); },
   land(t, o) { nz(t, o, 0.16, 0.45, 'lowpass', 1500, 300, 1); osc(t, o, 'sine', 120, 60, 0.1, 0.25); },
   dash(t, o) { nz(t, o, 0.3, 0.45, 'bandpass', 600, 3500, 1.2); sleighBells(t, o, 0.25); },
+  slide(t, o) { nz(t, o, 0.75, 0.42, 'lowpass', 2600, 500, 0.8, 0.02); nz(t, o, 0.6, 0.18, 'highpass', 5000, 2500, 0.6, 0.01); osc(t, o, 'sine', 110, 70, 0.2, 0.25); },
+  slideCancel(t, o) { nz(t, o, 0.14, 0.3, 'bandpass', 900, 2400, 1.4); sleighBells(t + 0.02, o, 0.12); },
   melee(t, o) { nz(t, o, 0.18, 0.4, 'bandpass', 800, 2500, 1.5); },
   meleeHit(t, o) { osc(t, o, 'sine', 160, 60, 0.15, 0.6); nz(t, o, 0.15, 0.5, 'lowpass', 2000, 300); bell(t, o, 880, 0.3, 0.05, 0.1); },
   throw(t, o) { nz(t, o, 0.2, 0.3, 'bandpass', 700, 2000, 1.5); },

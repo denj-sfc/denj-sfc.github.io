@@ -110,7 +110,7 @@ export class RemotePlayer {
   constructor(game, id, name, slot) {
     this.game = game; this.id = id; this.name = name;
     this.color = TEAM_COLORS[slot % TEAM_COLORS.length];
-    this.radius = 0.4; this.height = 1.75;
+    this.radius = 0.4; this.pose = 0;
     this.pos = new THREE.Vector3(0, 0, 9); this.vel = new THREE.Vector3();
     this.net = { x: 0, y: 0, z: 9, yaw: 0, pitch: 0 };
     this.yaw = 0; this.pitch = 0; this.weapon = 'pistol';
@@ -130,6 +130,7 @@ export class RemotePlayer {
   }
 
   get alive() { return this.s === 0 && this.got; }
+  get height() { return this.pose === 2 ? 0.95 : this.pose === 1 ? 1.25 : 1.75; }
   eye() { return new THREE.Vector3(this.pos.x, this.pos.y + 1.55, this.pos.z); }
 
   // enemy damage dealt on the host, delivered to the real player
@@ -142,7 +143,7 @@ export class RemotePlayer {
     this.game.mp.event(['push', this.id, Math.round(x * 10) / 10, Math.round(y * 10) / 10, Math.round(z * 10) / 10]);
   }
 
-  // [x, y, z, yaw, pitch, weapon, state, hp, maxHp, score, kills, downs, revives, revivingId, onGround, vx, vz]
+  // [x, y, z, yaw, pitch, weapon, state, hp, maxHp, score, kills, downs, revives, revivingId, onGround, vx, vz, pose]
   applyState(p) {
     const n = this.net;
     n.x = p[0]; n.y = p[1]; n.z = p[2]; n.yaw = p[3]; n.pitch = p[4];
@@ -151,6 +152,7 @@ export class RemotePlayer {
     this.score = p[9]; this.kills = p[10]; this.downs = p[11]; this.revives = p[12];
     this.reviving = p[13]; this.onGround = !!p[14];
     this.vel.set(p[15] || 0, 0, p[16] || 0);
+    this.pose = p[17] || 0;
     if (!this.got) { this.pos.set(n.x, n.y, n.z); this.yaw = n.yaw; this.got = true; }
   }
 
@@ -174,7 +176,24 @@ export class RemotePlayer {
     if (this.weapon !== this.gunId) this.setGun(this.weapon);
     const now = performance.now() * 0.001;
     let lean = 0;
-    if (this.s === 1) {
+    if (this.s === 0 && this.pose === 2) {
+      // sliding: leaning back, feet first, kicking up snow
+      m.g.position.y = THREE.MathUtils.lerp(m.g.position.y, -0.6, Math.min(1, dt * 14));
+      m.legs[0].rotation.x = 1.5; m.legs[1].rotation.x = 1.3;
+      m.body.position.y = 0.85;
+      m.body.rotation.x = 0.5;
+      this.tag.position.y = 1.7;
+      if (Math.random() < dt * 25) this.game.fx.burst(this.pos.clone().setY(this.pos.y + 0.1), { count: 2, color: 0xffffff, speed: 2.5, size: 0.14, life: 0.4, dir: { x: -this.vel.x * 0.15, y: 0.9, z: -this.vel.z * 0.15 }, spread: 0.9, gravity: 6 });
+    } else if (this.s === 0 && this.pose === 1) {
+      // crouched: knees bent, lower and steadier
+      m.g.position.y = THREE.MathUtils.lerp(m.g.position.y, -0.3, Math.min(1, dt * 12));
+      this.walk += dt * speed * 2.2;
+      const sw = Math.sin(this.walk) * Math.min(1, speed / 3) * 0.3;
+      m.legs[0].rotation.x = 0.85 + sw; m.legs[1].rotation.x = -0.85 + sw;
+      m.body.position.y = 0.85;
+      m.body.rotation.x = -0.15;
+      this.tag.position.y = 2.1;
+    } else if (this.s === 1) {
       // downed: sitting in the snow, legs out, still holding the pistol up
       m.g.position.y = THREE.MathUtils.lerp(m.g.position.y, -0.62, Math.min(1, dt * 6));
       m.legs[0].rotation.x = 1.45 + Math.sin(now * 2) * 0.05; m.legs[1].rotation.x = 1.4;
