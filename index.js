@@ -655,8 +655,9 @@ for (const u of units) {
 setInterval(() => { if (!document.hidden && !reduced) kick(pick(units), 0.008); }, 7000);
 
 const portal = $('#portal');
-function enter(u) {
+async function enter(u) {
   const r = u.globe.getBoundingClientRect();
+  if (!u.available && await probe(u)) markAvailable(u); // maybe it was just a blip
   if (!u.available) {
     kick(u, 0.03);
     u.globe.animate(
@@ -687,18 +688,30 @@ addEventListener('pageshow', (e) => {
   portal.style.visibility = 'hidden';
 });
 
-// is everything actually in stock?
+// is everything actually in stock? only a real 404 counts as "not built yet";
+// deploy blips, 5xx, rate limits, offline or file:// all assume it's there.
+function probe(u) {
+  return fetch(new URL('index.html', new URL(u.href, location.href)), { method: 'HEAD', cache: 'no-store' })
+    .then((res) => res.status !== 404)
+    .catch(() => true);
+}
+function markAvailable(u) {
+  u.available = true;
+  const st = $('.status', u.el);
+  st.textContent = '● in stock';
+  st.classList.remove('wip');
+  $('.plaque span', u.el).textContent = u.tagline;
+}
 for (const u of units) {
-  fetch(new URL('index.html', new URL(u.href, location.href)), { method: 'HEAD', cache: 'no-store' })
-    .then((res) => {
-      if (res.ok) return;
-      u.available = false;
-      const st = $('.status', u.el);
-      st.textContent = '● still being knitted';
-      st.classList.add('wip');
-      $('.plaque span', u.el).textContent = 'under construction';
-    })
-    .catch(() => {}); // file:// or offline: assume it's there
+  u.tagline = $('.plaque span', u.el).textContent;
+  probe(u).then((ok) => {
+    if (ok) return;
+    u.available = false;
+    const st = $('.status', u.el);
+    st.textContent = '● still being knitted';
+    st.classList.add('wip');
+    $('.plaque span', u.el).textContent = 'under construction';
+  });
 }
 
 // ───────────────────────────────────────────────────────────── moon
