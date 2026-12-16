@@ -2,6 +2,9 @@
 import { WEAPONS, WEAPON_ORDER } from './weapons.js';
 import { POWERS } from './pickups.js';
 import { ARENA } from './world.js';
+import { TEAM_COLORS } from './remote.js';
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const hex = (c) => '#' + c.toString(16).padStart(6, '0');
 
 const $ = (id) => document.getElementById(id);
 const ENEMY_COLORS = { frostling: '#ffffff', ginger: '#d08040', lobber: '#80c8ff', mimic: '#ff4060', nutcracker: '#ff2030', reindeer: '#c08850', yeti: '#a0f0ff', krampus: '#ff2020' };
@@ -47,7 +50,7 @@ export class Hud {
     this.set('score', g.score, (v) => { this.el['h-score'].textContent = v.toLocaleString(); });
     this.set('cookies', g.cookies, (v) => { this.el['h-cookies'].textContent = v.toLocaleString(); });
     this.set('wave', g.waves.wave, (v) => { this.el['h-wave'].textContent = Math.max(1, v); });
-    const left = g.waves.active ? `${g.waves.remaining} enemies left` : '';
+    const left = g.waves.active ? `${g.waves.remaining} ${g.waves.remaining === 1 ? "enemy" : "enemies"} left` : '';
     this.set('left', left, (v) => { this.el['h-left'].textContent = v; });
     const hp = Math.ceil(P.hp);
     this.set('hp', hp + '/' + P.maxHp, () => {
@@ -138,7 +141,51 @@ export class Hud {
       if (this.fpsT <= 0) { this.el.fps.textContent = `${Math.round(this.fpsN / this.fpsAcc)} fps · ${g.renderer.info.render.calls} draws`; this.fpsAcc = 0; this.fpsN = 0; this.fpsT = 0.5; }
     }
     this.set('fpsShow', !!g.settings.showFps, (v) => this.el.fps.classList.toggle('hidden', !v));
+    this.updateOnline(dt);
     this.drawMinimap();
+  }
+
+  // teammates, reviving, being downed, spectating, scoreboard
+  updateOnline(dt) {
+    const g = this.game, mp = g.mp, P = g.player;
+    this.set('online', !!mp, (v) => { $('team').classList.toggle('hidden', !v); if (!v) { for (const id of ['revive', 'downed', 'spectate', 'scoreboard']) $(id).classList.add('hidden'); this.el.hud.classList.remove('downed-tint'); $('i-skip').textContent = 'Start now'; } });
+    if (!mp) return;
+    this.teamT = (this.teamT || 0) - dt;
+    if (this.teamT <= 0) {
+      this.teamT = 0.15;
+      $('team').innerHTML = [...mp.remotes.values()].map((r) => `<div class="tm ${r.s === 1 ? 'down' : r.s === 2 ? 'dead' : ''}" style="--c:${hex(r.color)}"><i></i><span class="tn">${esc(r.name)}${r.s === 1 ? ' ⚠' : r.s === 2 ? ' ✝' : ''}</span><span class="th"><b style="width:${r.s ? 0 : Math.max(0, Math.min(100, (r.hp / r.maxHp) * 100))}%"></b></span></div>`).join('');
+    }
+    // revive prompt
+    const near = mp.reviveNear;
+    this.set('rvShow', !!near, (v) => $('revive').classList.toggle('hidden', !v));
+    if (near) {
+      this.set('rvText', near.name + (mp.reviveT > 0), () => { $('revive-text').innerHTML = mp.reviveT > 0 ? `Reviving <b>${esc(near.name)}</b>…` : `Hold <kbd>E</kbd> to revive <b>${esc(near.name)}</b>`; });
+      $('revive-fill').style.width = Math.min(100, (mp.reviveT / 3) * 100) + '%';
+    }
+    // downed
+    this.set('downShow', P.downed, (v) => { $('downed').classList.toggle('hidden', !v); this.el.hud.classList.toggle('downed-tint', v); });
+    if (P.downed) {
+      const rv = mp.reviver();
+      this.set('downText', rv ? 'r' + rv.name : Math.ceil(P.bleedT), () => { $('downed-text').innerHTML = rv ? `<b style="font-size:17px;color:#60ff90">${esc(rv.name)}</b> is reviving you!` : `Bleeding out in ${Math.ceil(P.bleedT)}s. Hold on for a teammate.`; });
+    }
+    // spectating after bleeding out
+    const specText = P.dead && g.state === 'playing' ? (g.spectating ? `Spectating <b>${esc(g.spectating.name)}</b> · you'll respawn when the next wave starts` : "You bled out · you'll respawn when the next wave starts") : '';
+    this.set('spec', specText, (v) => { $('spectate').classList.toggle('hidden', !v); $('spectate').innerHTML = v; });
+    // scoreboard (hold Tab)
+    const sb = g.input.down.has('Tab') && g.state === 'playing';
+    this.set('sbShow', sb, (v) => $('scoreboard').classList.toggle('hidden', !v));
+    if (sb) {
+      this.sbT = (this.sbT || 0) - dt;
+      if (this.sbT <= 0) {
+        this.sbT = 0.25;
+        const rows = g.scoreboard();
+        const st = (s) => (s === 1 ? ' <span style="color:#ffb040">(down)</span>' : s === 2 ? ' <span style="opacity:.6">(out)</span>' : '');
+        $('scoreboard').innerHTML = `<h3>${esc(mp.conn.meta?.title || 'Lobby')} · wave ${g.waves.wave}</h3><table class="sb"><tr><th>Player</th><th>Score</th><th>Kills</th><th>Downs</th><th>Revives</th></tr>${rows.map((r) => `<tr class="${r.me ? 'me' : ''}"><td>${esc(r.name)}${st(r.s)}</td><td>${r.score.toLocaleString()}</td><td>${r.kills}</td><td>${r.downs}</td><td>${r.revives}</td></tr>`).join('')}</table><p class="muted" style="text-align:center;margin:8px 0 0">Ping ${mp.conn.ping} ms · code ${esc(mp.conn.meta?.code || '')}</p>`;
+      }
+    }
+    // break: start early by vote
+    const skip = g.waves.active ? '' : `Vote to start (${mp.readyCount}/${mp.isHost ? mp.count : mp.netCount || mp.count} ready)`;
+    this.set('skip', skip, (v) => { if (v) $('i-skip').textContent = v; });
   }
 
   drawMinimap() {
@@ -166,6 +213,12 @@ export class Hud {
     }
     // pickups
     for (const p of g.pickups.list) { c.fillStyle = PICKUP_COLORS[p.kind]; c.fillRect(p.pos.x * k - 2.5, p.pos.z * k - 2.5, 5, 5); }
+    // teammates
+    if (g.mp) for (const r of g.mp.remotes.values()) {
+      if (!r.got || r.s === 2) continue;
+      c.fillStyle = hex(r.color); c.strokeStyle = '#fff'; c.lineWidth = 1.5;
+      c.beginPath(); c.arc(r.pos.x * k, r.pos.z * k, 5, 0, Math.PI * 2); c.fill(); c.stroke();
+    }
     // enemies
     for (const e of g.enemies.list) {
       c.fillStyle = e.elite ? '#ffd040' : ENEMY_COLORS[e.key] || '#fff';

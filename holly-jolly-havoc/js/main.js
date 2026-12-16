@@ -3,6 +3,7 @@ import { generateTextures } from './textures.js';
 import { Game } from './game.js';
 import { Input } from './input.js';
 import { audio } from './audio.js';
+import { setupMultiplayer } from './lobby.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -47,7 +48,7 @@ renderer.compile(game.vmScene, game.vmCamera);
 $('load-fill').style.width = '100%';
 
 // ------------------------------------------------------------------ screens
-const screens = ['menu', 'howto', 'settings', 'pause', 'shop', 'gift', 'gameover'];
+const screens = ['menu', 'howto', 'settings', 'pause', 'shop', 'gift', 'gameover', 'mp', 'lobby'];
 let returnTo = 'menu';
 function show(id) { for (const s of screens) $(s).classList.toggle('hidden', s !== id); }
 // sub-screens (settings, how to play) replace the screen they were opened from and
@@ -113,7 +114,7 @@ addEventListener('keydown', (e) => {
 $('btn-resume').addEventListener('click', () => { input.lock(); });
 $('btn-pause-settings').addEventListener('click', () => { syncSettingsUI(); showOverlay('settings', 'pause'); });
 $('btn-pause-howto').addEventListener('click', () => showOverlay('howto', 'pause'));
-$('btn-quit').addEventListener('click', toMenu);
+$('btn-quit').addEventListener('click', () => (game.mp ? MP.leave() : toMenu()));
 canvas.addEventListener('click', () => { if (game.state === 'playing' && !game.modal && !input.locked) input.lock(); });
 
 document.addEventListener('pointerlockchange', () => {
@@ -124,7 +125,9 @@ document.addEventListener('pointerlockchange', () => {
     $('howto').classList.add('hidden');
   } else if (game.state === 'playing' && !game.modal) {
     game.paused = true;
-    $('pause-title').textContent = 'Paused';
+    $('pause-title').textContent = game.mp ? 'Menu' : 'Paused';
+    $('pause-online').classList.toggle('hidden', !game.mp);
+    $('btn-quit').textContent = game.mp ? 'Leave Game' : 'Quit to Menu';
     const gifts = game.gifts.summary();
     $('pause-gifts').textContent = gifts ? `Gifts: ${gifts}` : '';
     $('pause').classList.remove('hidden');
@@ -148,8 +151,8 @@ $('shop-close').addEventListener('click', () => game.closeShop(false));
 $('shop-go').addEventListener('click', () => game.closeShop(true));
 
 // game over
-$('btn-again').addEventListener('click', play);
-$('btn-menu').addEventListener('click', toMenu);
+$('btn-again').addEventListener('click', () => (game.mp ? MP.backToLobby() : play()));
+$('btn-menu').addEventListener('click', () => (game.mp ? MP.leave() : toMenu()));
 function toMenu() {
   input.unlock();
   game.state = 'menu';
@@ -157,11 +160,16 @@ function toMenu() {
   game.shopOpen = false;
   game.gifts.reset();
   game.clear();
+  if (game.mp) { game.mp.dispose(); game.mp = null; }
   game.hud.show(false);
   show('menu');
   refreshBest();
   audio.music('calm');
 }
+
+// ------------------------------------------------------------------ multiplayer
+const MP = setupMultiplayer({ game, input, show, unlockAudio, toMenu });
+$('btn-mp').addEventListener('click', () => { unlockAudio(); audio.play('ui'); MP.open(); });
 
 // ------------------------------------------------------------------ settings UI
 const S = {
@@ -199,6 +207,14 @@ renderer.setAnimationLoop(() => {
   game.update(dt);
   game.render();
 });
+// Browsers stop animation frames in hidden tabs. Online, the host's tab runs the
+// game for everyone, so keep simulating (without drawing) from a worker timer,
+// which background tabs don't throttle the way they do page timers.
+const ticker = new Worker(URL.createObjectURL(new Blob(['setInterval(() => postMessage(0), 50);'], { type: 'text/javascript' })));
+ticker.onmessage = () => {
+  if (!document.hidden || !game.mp) return;
+  game.update(Math.min(clock.getDelta(), 0.1));
+};
 
 $('loading').classList.add('hidden');
 show('menu');

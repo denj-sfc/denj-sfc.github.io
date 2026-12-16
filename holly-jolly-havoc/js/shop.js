@@ -70,6 +70,8 @@ export class Shop {
   render(flashKey = null) {
     const g = this.game;
     $('shop-cookies').textContent = g.cookies.toLocaleString();
+    document.querySelector('.shop-foot .muted').textContent = g.mp ? "Online, the countdown keeps running while you shop." : 'The countdown is paused while the workshop is open.';
+    $('shop-go').firstChild.textContent = g.mp ? 'Vote to start ' : 'Start wave now ';
     const nxt = g.waves.preview();
     $('shop-next').textContent = `Next: wave ${g.waves.wave + 1}${nxt ? ' · ' + nxt : ''}`;
     this.grid.innerHTML = '';

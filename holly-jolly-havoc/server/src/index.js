@@ -187,7 +187,9 @@ export class Lobby extends DurableObject {
   }
 
   async webSocketClose(ws, code) {
-    try { ws.close(code === 1005 || code === 1006 ? 1000 : code, 'bye'); } catch { /* already closed */ }
+    // finish the close handshake (reserved codes can't be sent back)
+    const ok = code >= 1000 && code <= 4999 && ![1004, 1005, 1006, 1015].includes(code);
+    try { if (ok) ws.close(code, 'bye'); else ws.close(); } catch { /* already closed */ }
     await this.leave(ws);
   }
   async webSocketError(ws) { await this.leave(ws); }

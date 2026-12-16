@@ -178,7 +178,7 @@ export class Game {
     }
     return best;
   }
-  get locked() { return this.input.locked && this.state === 'playing' && !this.modal; }
+  get locked() { return this.input.locked && this.state === 'playing' && !this.modal && !this.chatting; }
 
   recalcMaxHp() {
     const P = this.player;
