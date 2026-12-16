@@ -32,11 +32,13 @@ const knit = () => {
 };
 function mittens(g, right, left) {
   const k = knit();
-  const r = Mk(g, new THREE.SphereGeometry(0.05, 12, 10), k, ...right);
-  r.scale.set(1.1, 1.3, 1.2);
-  const cuff = Mk(g, new THREE.CylinderGeometry(0.048, 0.05, 0.06, 12), mat('felt', { color: 0xffffff }), right[0], right[1] - 0.06, right[2] + 0.04, 0.6);
-  void cuff;
-  if (left) { const l = Mk(g, new THREE.SphereGeometry(0.05, 12, 10), k, ...left); l.scale.set(1.2, 1.1, 1.3); }
+  const r = Mk(g, new THREE.SphereGeometry(0.04, 12, 10), k, ...right);
+  r.scale.set(1.0, 1.25, 1.15);
+  Mk(g, new THREE.CylinderGeometry(0.036, 0.038, 0.05, 12), mat('felt', { color: 0xffffff }), right[0], right[1] - 0.05, right[2] + 0.035, 0.6);
+  if (left) {
+    const l = Mk(g, new THREE.SphereGeometry(0.04, 12, 10), k, ...left); l.scale.set(1.15, 1.0, 1.25);
+    Mk(g, new THREE.CylinderGeometry(0.036, 0.038, 0.05, 12), mat('felt', { color: 0xffffff }), left[0] - 0.02, left[1] - 0.04, left[2] + 0.04, 0.5, 0, 0.5);
+  }
 }
 
 function vmPistol() {
@@ -52,7 +54,7 @@ function vmPistol() {
   Mk(g, new THREE.BoxGeometry(0.012, 0.02, 0.012), gold, 0, 0.097, -0.25);
   Mk(g, new THREE.BoxGeometry(0.03, 0.018, 0.012), gold, 0, 0.097, -0.01);
   mittens(g, [0, -0.04, 0.035], [-0.035, -0.06, 0.0]);
-  return { g, muzzle: new THREE.Vector3(0, 0.055, -0.33), sightY: 0.097, hip: [0.2, -0.2, -0.42], ads: -0.34 };
+  return { g, muzzle: new THREE.Vector3(0, 0.055, -0.33), sightY: 0.097, hip: [0.27, -0.23, -0.5], ads: -0.34 };
 }
 function vmFlurry() {
   const g = new THREE.Group();
@@ -70,7 +72,7 @@ function vmFlurry() {
   Mk(g, new THREE.TorusGeometry(0.022, 0.005, 6, 14), dark, 0, 0.12, -0.08);
   Mk(g, new THREE.BoxGeometry(0.006, 0.03, 0.006), dark, 0, 0.11, -0.3);
   mittens(g, [0, -0.04, 0.06], [-0.01, -0.0, -0.3]);
-  return { g, muzzle: new THREE.Vector3(0, 0.05, -0.52), sightY: 0.12, hip: [0.21, -0.21, -0.42], ads: -0.3 };
+  return { g, muzzle: new THREE.Vector3(0, 0.05, -0.52), sightY: 0.12, hip: [0.26, -0.24, -0.47], ads: -0.3 };
 }
 function vmBauble() {
   const g = new THREE.Group();
@@ -85,7 +87,7 @@ function vmBauble() {
   Mk(g, new THREE.BoxGeometry(0.06, 0.1, 0.3), wood, 0, -0.01, 0.2, 0.15);
   Mk(g, new THREE.SphereGeometry(0.012, 6, 4), gold, 0, 0.09, -0.56);
   mittens(g, [0, -0.04, 0.06], [-0.0, -0.025, -0.28]);
-  return { g, muzzle: new THREE.Vector3(0, 0.06, -0.6), sightY: 0.09, hip: [0.21, -0.22, -0.4], ads: -0.32, pump };
+  return { g, muzzle: new THREE.Vector3(0, 0.06, -0.6), sightY: 0.09, hip: [0.26, -0.25, -0.45], ads: -0.32, pump };
 }
 function vmCandle() {
   const g = new THREE.Group();
@@ -99,7 +101,7 @@ function vmCandle() {
   Mk(g, new THREE.BoxGeometry(0.008, 0.05, 0.008), gold, -0.03, 0.155, -0.42);
   Mk(g, new THREE.TorusGeometry(0.02, 0.004, 6, 12), gold, -0.03, 0.165, -0.1);
   mittens(g, [0, -0.06, -0.03], [0.0, -0.04, -0.33]);
-  return { g, muzzle: new THREE.Vector3(0, 0.07, -0.6), sightY: 0.165, sightX: -0.03, hip: [0.22, -0.22, -0.38], ads: -0.3, tip };
+  return { g, muzzle: new THREE.Vector3(0, 0.07, -0.6), sightY: 0.165, sightX: -0.03, hip: [0.28, -0.26, -0.43], ads: -0.3, tip };
 }
 function vmIcicle() {
   const g = new THREE.Group();
@@ -116,7 +118,7 @@ function vmIcicle() {
   Mk(g, new THREE.CylinderGeometry(0.03, 0.025, 0.03, 12), dark, 0, 0.13, -0.16, Math.PI / 2);
   for (let i = 0; i < 3; i++) Mk(g, new THREE.ConeGeometry(0.015, 0.08, 5), ice, Math.cos(i * 2.1) * 0.04, 0.06 + Math.sin(i * 2.1) * 0.04, -0.2, -Math.PI / 2 + 0.3, 0, 0);
   mittens(g, [0, -0.04, 0.09], [-0.0, 0.0, -0.22]);
-  return { g, muzzle: new THREE.Vector3(0, 0.06, -0.76), sightY: 0.13, hip: [0.2, -0.21, -0.4], ads: -0.25, core };
+  return { g, muzzle: new THREE.Vector3(0, 0.06, -0.76), sightY: 0.13, hip: [0.26, -0.24, -0.46], ads: -0.25, core };
 }
 function vmCane() {
   const g = new THREE.Group();
@@ -139,7 +141,7 @@ export class Arsenal {
     this.models = {};
     for (const id of WEAPON_ORDER) {
       const vm = BUILDERS[id]();
-      vm.s = 0.72;
+      vm.s = id === 'pistol' ? 0.85 : 0.72;
       vm.g.scale.setScalar(vm.s);
       vm.g.visible = false;
       vm.g.traverse((o) => { if (o.isMesh) { o.castShadow = false; o.frustumCulled = false; } });

@@ -5,6 +5,7 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { buildWorld, ARENA } from './world.js';
+import { mergeWorld } from './merge.js';
 import { Nav } from './nav.js';
 import { Effects, Snowfall } from './effects.js';
 import { Player } from './player.js';
@@ -39,7 +40,7 @@ class Enemies {
         a.pos.x -= nx * push * (wa / s) * 2; a.pos.z -= nz * push * (wa / s) * 2;
         b.pos.x += nx * push * (wb / s) * 2; b.pos.z += nz * push * (wb / s) * 2;
       }
-      const dx = a.pos.x - P.pos.x, dz = a.pos.z - P.pos.z, m = a.radius + P.radius;
+      const dx = a.pos.x - P.pos.x, dz = a.pos.z - P.pos.z, m = a.radius + P.radius + 0.45;
       const d2 = dx * dx + dz * dz;
       if (d2 < m * m && d2 > 1e-6 && P.pos.y < a.pos.y + a.T.height * a.scale * 0.8) {
         const d = Math.sqrt(d2);
@@ -72,6 +73,7 @@ export class Game {
     this.vmScene.add(vmRim);
 
     this.world = buildWorld(this.scene, settings.quality);
+    this.mergeStats = mergeWorld(this.scene, (o) => o === this.camera);
     this.nav = new Nav(this.world);
     this.fx = new Effects(this);
     this.snow = new Snowfall(this.scene, settings.quality >= 1 ? 5000 : 2500);
@@ -155,6 +157,7 @@ export class Game {
     this.score = 0; this.cookies = 0; this.combo = 0; this.comboT = 0; this.bestCombo = 0;
     this.powers = { sugar: 0, naughty: 0, cookies: 0 };
     this.stats = { kills: 0, shots: 0, hits: 0, headshots: 0, damageTaken: 0, elites: 0, bosses: 0, start: performance.now() };
+    this.startBest = this.loadBest();
     this.state = 'playing';
     this.shopOpen = false;
     this.hud.show(true);
@@ -293,16 +296,17 @@ export class Game {
     setTimeout(() => { $('gameover').classList.remove('hidden'); this.hud.show(false); }, 1600);
   }
 
+  loadBest() {
+    try { return JSON.parse(localStorage.getItem('hjh-best-' + this.difficulty) || 'null'); } catch { return null; }
+  }
+  // Saves progress whenever it beats the stored record; on the final call reports
+  // whether this run beat the record that existed when the run started.
   saveBest(final) {
-    const key = 'hjh-best-' + this.difficulty;
-    let prev = null;
-    try { prev = JSON.parse(localStorage.getItem(key) || 'null'); } catch { /* ignore */ }
-    const rec = { score: this.score, wave: this.waves.wave };
-    if (!prev || rec.score > prev.score) {
-      try { localStorage.setItem(key, JSON.stringify(rec)); } catch { /* ignore */ }
-      return final && (!prev || rec.score > prev.score);
+    const prev = this.loadBest();
+    if (this.score > 0 && (!prev || this.score > prev.score)) {
+      try { localStorage.setItem('hjh-best-' + this.difficulty, JSON.stringify({ score: this.score, wave: this.waves.wave })); } catch { /* ignore */ }
     }
-    return false;
+    return final && this.score > 0 && this.score > (this.startBest?.score ?? 0);
   }
 
   // ------------------------------------------------------------ shop

@@ -74,7 +74,7 @@ letters[6].el.classList.add('broken'); // every neon sign has one
 
 // ───────────────────────────────────────────────────────────── pointer
 
-const BR = 34; // wipe brush radius in css px
+const BR = 54; // wipe brush radius in css px
 const ptr = {
   x: VW / 2, y: VH * 0.4, lx: null, ly: null, inside: false,
   down: false, downAt: 0, downX: 0, downY: 0, movedFar: false, downOnUnit: false,
@@ -168,7 +168,7 @@ const makeBrush = (inner, outer) => {
   const x = c.getContext('2d');
   const g = x.createRadialGradient(64, 64, 0, 64, 64, 64);
   g.addColorStop(0, inner);
-  g.addColorStop(0.55, inner);
+  g.addColorStop(0.62, inner);
   g.addColorStop(1, outer);
   x.fillStyle = g;
   x.fillRect(0, 0, 128, 128);
@@ -211,10 +211,10 @@ function stamp(img, x, y, r, a) {
 function wipeSeg(x0, y0, x1, y1, r) {
   fctx.globalCompositeOperation = 'destination-out';
   const d = Math.hypot(x1 - x0, y1 - y0);
-  const n = Math.max(1, Math.ceil(d / (r * 0.3)));
+  const n = Math.max(1, Math.ceil(d / (r * 0.22)));
   for (let i = 1; i <= n; i++) {
     const t = i / n;
-    stamp(wipeBrush, x0 + (x1 - x0) * t, y0 + (y1 - y0) * t, r, 0.55);
+    stamp(wipeBrush, x0 + (x1 - x0) * t, y0 + (y1 - y0) * t, r, 0.95);
   }
   stats.wiped += Math.max(d, 4) * r * 2;
   // pushing water around makes it run
@@ -318,7 +318,7 @@ function scheduleMessage() {
 }
 
 // mask the backdrop blur with a tiny copy of the fog, and measure how foggy we are
-let maskBusy = false, maskURL = null;
+let maskBusy = false, maskImg = null;
 function updateMask() {
   if (!mask.width || !mask.height) return;
   mctx.globalCompositeOperation = 'copy';
@@ -329,14 +329,16 @@ function updateMask() {
   stats.density = n ? sum / n / 255 : 1;
   if (!useFrost || maskBusy) return;
   maskBusy = true;
-  mask.toBlob((b) => {
+  // Swapping a mask to an image that hasn't been decoded yet paints one frame with
+  // no mask at all, which flashes the blur on and off. Decode first, then swap.
+  const url = mask.toDataURL('image/png');
+  const img = new Image();
+  img.src = url;
+  img.decode().then(() => requestAnimationFrame(() => {
+    frost.style.webkitMaskImage = frost.style.maskImage = `url("${url}")`;
+    maskImg = img; // keep the decoded image alive
     maskBusy = false;
-    if (!b) return;
-    const url = URL.createObjectURL(b);
-    frost.style.webkitMaskImage = frost.style.maskImage = `url(${url})`;
-    if (maskURL) { const old = maskURL; setTimeout(() => URL.revokeObjectURL(old), 500); }
-    maskURL = url;
-  });
+  }), () => { maskBusy = false; });
 }
 setInterval(updateMask, 110);
 
@@ -907,7 +909,7 @@ function frame(t) {
     fctx.fillRect(0, 0, fog.width, fog.height);
     if (Math.random() < 0.3 * k) spawnDrip(rand(0, VW), rand(-10, VH * 0.5), rand(1, 2));
   } else if (!reduced) {
-    regrow(0.0026 * k);
+    regrow(0.0011 * k);
   }
   if (ptr.down && !ptr.downOnUnit && !ptr.movedFar && t - ptr.downAt > 280) {
     if (!ptr.breathing) stats.breaths++;

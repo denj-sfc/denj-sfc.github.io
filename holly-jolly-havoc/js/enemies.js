@@ -6,6 +6,7 @@ import { resolveCircle, rayWorld, pointSolid, distToSegment2 } from './collide.j
 import { audio } from './audio.js';
 import { SHAPE } from './effects.js';
 import { ARENA } from './world.js';
+import { mergeChildren } from './merge.js';
 
 // ------------------------------------------------------------------ geometry cache
 const GC = new Map();
@@ -106,10 +107,10 @@ function modelGinger() {
   return { g, parts };
 }
 
-function modelMimic() {
+function modelMimic(variant = 0) {
   const g = new THREE.Group(), parts = {};
   const body = pivot(g, 0, 0.35, 0); parts.body = body;
-  const p = makePresent(0.85, 0.6, 0.85, Math.floor(Math.random() * 5));
+  const p = makePresent(0.85, 0.6, 0.85, variant);
   body.add(p);
   p.traverse((o) => { if (o.isMesh) o.castShadow = true; });
   // move the bow to the lid
@@ -190,7 +191,7 @@ function modelNutcracker() {
 
 function modelReindeer() {
   const g = new THREE.Group(), parts = {};
-  const fur = mat('fur', { color: 0x8a5a36, roughness: 1 });
+  const fur = mat('fur', { color: 0xc08050, roughness: 1 });
   const light = mat('fur', { color: 0xe8dcc8, roughness: 1 });
   const dark = mat(null, { color: 0x2a1a10 });
   const antler = mat('bark', { color: 0xd8c8a8 });
@@ -264,9 +265,9 @@ function modelYeti() {
 
 function modelKrampus() {
   const g = new THREE.Group(), parts = {};
-  const fur = mat('fur', { color: 0x3a2a22, roughness: 1 });
-  const skin = mat(null, { color: 0x6a1a14, roughness: 0.7 });
-  const horn = mat(null, { color: 0x2a2018, roughness: 0.5 });
+  const fur = mat('fur', { color: 0x7a5a48, roughness: 1 });
+  const skin = mat(null, { color: 0xa02a20, roughness: 0.6, emissive: 0x300000 });
+  const horn = mat(null, { color: 0x4a3a2a, roughness: 0.45 });
   const metal = mat('metal', { metalness: 0.9, roughness: 0.35, color: 0x888888 });
   const body = pivot(g, 0, 0, 0); parts.body = body;
   M(body, sph(0.75, 16, 12), fur, 0, 1.8, 0).scale.set(1, 1.3, 0.8);
@@ -316,6 +317,33 @@ export const TYPES = {
   krampus: { name: 'Krampus', hp: 3000, speed: 5.0, radius: 0.85, dmg: 22, reach: 2.2, atkTime: 0.45, atkCd: 1.0, cookies: 600, score: 8000, boss: true, model: modelKrampus, height: 3.8, gib: 0x3a2a22, voice: 'laugh', hits: [[0.8, 0.5], [1.8, 0.85], [2.85, 0.4, 1]] },
 };
 
+// Each enemy type is built once, merged per animated pivot, then cloned per spawn.
+const TEMPLATES = new Map();
+function instantiate(typeKey) {
+  const variant = typeKey === 'mimic' ? (Math.random() * 5) | 0 : 0;
+  const key = typeKey + variant;
+  let t = TEMPLATES.get(key);
+  if (!t) {
+    const { g, parts } = TYPES[typeKey].model(variant);
+    const keep = new Set();
+    const collect = (v) => { if (v?.isObject3D) { if (v.isMesh) keep.add(v); } else if (Array.isArray(v)) v.forEach(collect); };
+    Object.values(parts).forEach(collect);
+    mergeChildren(g, keep);
+    const order = [];
+    g.traverse((o) => order.push(o));
+    t = { g, parts, order };
+    TEMPLATES.set(key, t);
+  }
+  const clone = t.g.clone(true);
+  const corder = [];
+  clone.traverse((o) => corder.push(o));
+  const map = new Map(t.order.map((o, i) => [o, corder[i]]));
+  const mapV = (v) => (v?.isObject3D ? map.get(v) : Array.isArray(v) ? v.map(mapV) : v);
+  const parts = {};
+  for (const k in t.parts) parts[k] = mapV(t.parts[k]);
+  return { g: clone, parts };
+}
+
 const tmpV = new THREE.Vector3(), tmpN = { x: 0, z: 0 }, tmpD = { x: 0, z: 0 };
 let uid = 0;
 
@@ -341,7 +369,7 @@ export class Enemy {
 
     this.root = new THREE.Group();
     this.root.position.copy(this.pos);
-    const { g, parts } = T.model();
+    const { g, parts } = instantiate(typeKey);
     this.model = g; this.parts = parts;
     g.scale.setScalar(this.scale);
     g.rotation.y = this.yaw;
@@ -634,7 +662,7 @@ const AI = {
       want.x += px * s; want.z += pz * s;
       const L = Math.hypot(want.x, want.z); want.x /= L; want.z /= L;
     }
-    if (this.meleeCheck(dist)) want.speed = 0.5;
+    if (this.meleeCheck(dist)) want.speed = 0;
   },
 
   lobber(dt, want, dist) {

@@ -287,12 +287,10 @@ export class Effects {
     for (let i = this.decals.length - 1; i >= 0; i--) {
       const d = this.decals[i];
       d.life -= dt;
-      if (d.life < 2) d.m.material.opacity = Math.max(0, d.life / 2) * (d.m.material === this.decalMats.splat ? 1 : 1);
-      if (d.life <= 0) { this.scene.remove(d.m); if (d.m.material !== this.decalMats.splat) d.m.material.dispose(); this.decals.splice(i, 1); }
+      const shared = d.m.material === this.decalMats.splat;
+      if (d.life < 2) { if (shared) d.m.scale.multiplyScalar(1 - dt * 0.8); else d.m.material.opacity = Math.max(0, d.life / 2); }
+      if (d.life <= 0) { this.scene.remove(d.m); if (!shared) d.m.material.dispose(); this.decals.splice(i, 1); }
     }
-    // splat decals share a material; fade them by shrinking instead
-    for (const d of this.decals) if (d.m.material === this.decalMats.splat && d.life < 2) d.m.scale.multiplyScalar(1 - dt * 0.8);
-    this.decalMats.splat.opacity = 1;
     for (let i = this.rings.length - 1; i >= 0; i--) {
       const r = this.rings[i];
       r.life -= dt;

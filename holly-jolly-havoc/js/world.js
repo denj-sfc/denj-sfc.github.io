@@ -506,8 +506,8 @@ export function makePineTree(h = 6, { ornaments = false } = {}) {
   const trunk = mesh(new THREE.CylinderGeometry(h * 0.04, h * 0.06, h * 0.25, 8), mat('bark'));
   trunk.position.y = h * 0.12;
   g.add(trunk);
-  const pine = mat('pine', { roughness: 0.95 });
-  const snow = mat('snow', { roughness: 0.95 });
+  const pine = mat('pine', { roughness: 0.95, side: THREE.DoubleSide });
+  const snow = mat('snow', { roughness: 0.95, side: THREE.DoubleSide });
   const layers = 5;
   const L = [];
   for (let i = 0; i < layers; i++) { const t = i / layers; L.push({ r: h * 0.36 * (1 - t * 0.75), lh: h * 0.32, base: h * 0.18 + t * h * 0.62 }); }
@@ -559,6 +559,7 @@ export function makePineTree(h = 6, { ornaments = false } = {}) {
     glow.scale.setScalar(h * 0.5);
     star.add(glow);
     star.userData.glow = glow;
+    star.userData.dynamic = true;
     g.add(star);
     g.userData.star = star;
   }
