@@ -164,8 +164,8 @@ export function buildWorld(scene, quality = 2) {
       bulbs.push({ x: Math.cos(a) * r, y: y + 0.4, z: Math.sin(a) * r });
     }
   }
-  const treeLight = new THREE.PointLight(0xffb060, 140, 34, 1.6);
-  treeLight.position.set(0, 6, 0);
+  const treeLight = new THREE.PointLight(0xffb060, 45, 30, 1.6);
+  treeLight.position.set(0, 7.5, 0);
   scene.add(treeLight);
   W.treeLight = treeLight;
   for (let i = 0; i < 10; i++) {
@@ -480,7 +480,7 @@ export function buildWorld(scene, quality = 2) {
     barrierMat.map.offset.y = (time * 0.15) % 1;
     barrierMat.map.offset.x = Math.sin(time * 0.7) * 0.05;
     barrierMat.opacity = 0.7 + Math.sin(time * 3) * 0.15;
-    treeLight.intensity = 130 + Math.sin(time * 2.3) * 14 + Math.sin(time * 7.1) * 6;
+    treeLight.intensity = 45 + Math.sin(time * 2.3) * 6 + Math.sin(time * 7.1) * 3;
     if (W.treeStar) { W.treeStar.rotation.y = time * 0.6; W.treeStar.userData.glow.material.opacity = 0.75 + Math.sin(time * 3) * 0.2; }
     // twinkle: chase pattern + random sparkles
     const B = W.bulbs;
@@ -556,7 +556,7 @@ export function makePineTree(h = 6, { ornaments = false } = {}) {
     const star = new THREE.Mesh(starGeo, glowMat(0xffd84a));
     star.position.y = h * 0.97;
     const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: TX.glow, color: 0xffd060, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
-    glow.scale.setScalar(h * 0.5);
+    glow.scale.setScalar(h * 0.3);
     star.add(glow);
     star.userData.glow = glow;
     star.userData.dynamic = true;

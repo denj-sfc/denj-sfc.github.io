@@ -74,7 +74,9 @@ letters[6].el.classList.add('broken'); // every neon sign has one
 
 // ───────────────────────────────────────────────────────────── pointer
 
-const BR = 54; // wipe brush radius in css px
+// wipe brush radius in css px: picked on the sticker, nudged with [ and ], remembered
+const BR_MIN = 10, BR_MAX = 190;
+let BR = clamp(+(localStorage.getItem('denj.br') || 62) || 62, BR_MIN, BR_MAX);
 const ptr = {
   x: VW / 2, y: VH * 0.4, lx: null, ly: null, inside: false,
   down: false, downAt: 0, downX: 0, downY: 0, movedFar: false, downOnUnit: false,
@@ -115,7 +117,7 @@ addEventListener('pointerdown', (e) => {
   ptr.downAt = performance.now();
   ptr.downX = e.clientX; ptr.downY = e.clientY;
   ptr.movedFar = false;
-  ptr.downOnUnit = !!e.target.closest('a, button, .receipt');
+  ptr.downOnUnit = !!e.target.closest('a, button, .receipt, .dock');
   ptr.breathR = 30;
 });
 const release = () => { ptr.down = false; ptr.breathing = false; };
@@ -123,19 +125,24 @@ addEventListener('pointerup', release);
 addEventListener('pointercancel', release);
 addEventListener('contextmenu', (e) => { if (ptr.breathing) e.preventDefault(); });
 document.addEventListener('pointerout', (e) => { if (!e.relatedTarget) ptr.inside = false; });
-document.addEventListener('pointerover', (e) => { ptr.overUnit = e.target.closest('.unit'); });
+document.addEventListener('pointerover', (e) => {
+  ptr.overUnit = e.target.closest('.unit');
+  ptr.overUI = e.target.closest('.dock');
+});
 
 // ───────────────────────────────────────────────────────────── fog
 
 const fog = $('#fog');
 const fctx = fog.getContext('2d');
-const frost = $('#frost');
+const frosts = $$('.frost');
+let frontFrost = 0;
 const FS = 0.5;             // fog canvas resolution relative to css px
 const MS = 0.1;             // mask canvas resolution
 const mask = document.createElement('canvas');
 const mctx = mask.getContext('2d', { willReadFrequently: true });
 const useFrost = finePointer && (CSS.supports('backdrop-filter', 'blur(2px)') || CSS.supports('-webkit-backdrop-filter', 'blur(2px)'));
-if (!useFrost) frost.style.display = 'none';
+if (!useFrost) frosts.forEach((f) => { f.style.display = 'none'; });
+else frosts[0].classList.add('front');
 
 const fogPattern = (() => {
   const S = 384;
@@ -180,7 +187,7 @@ const breathBrush = makeBrush('rgba(228,236,248,1)', 'rgba(228,236,248,0)');
 function resizeFog() {
   const nw = Math.ceil(VW * FS), nh = Math.ceil(VH * FS);
   fog.style.width = VW + 'px'; fog.style.height = VH + 'px';
-  frost.style.width = VW + 'px'; frost.style.height = VH + 'px';
+  for (const f of frosts) { f.style.width = VW + 'px'; f.style.height = VH + 'px'; }
   mask.width = Math.ceil(VW * MS); mask.height = Math.ceil(VH * MS);
   if (fog.width === nw && fog.height === nh) return;
   let old = null;
@@ -303,6 +310,7 @@ const MESSAGES = [
   'do not lick the glass', 'shake them', 'we can see you too', "help i'm a div",
   'merry whatever', 'the moon blinks', 'wipe harder', 'nice cursor', 'shop closes never',
   'is it christmas out there', 'read the receipt',
+  'psst · type melt', 'try typing blizzard', 'type denj', 'say hello (type it)', 'type snow',
 ];
 let lastMsg = '';
 function scheduleMessage() {
@@ -318,7 +326,9 @@ function scheduleMessage() {
 }
 
 // mask the backdrop blur with a tiny copy of the fog, and measure how foggy we are
-let maskBusy = false, maskImg = null;
+let maskBusy = false;
+const maskImgs = [null, null];
+const raf = () => new Promise((r) => requestAnimationFrame(r));
 function updateMask() {
   if (!mask.width || !mask.height) return;
   mctx.globalCompositeOperation = 'copy';
@@ -329,16 +339,27 @@ function updateMask() {
   stats.density = n ? sum / n / 255 : 1;
   if (!useFrost || maskBusy) return;
   maskBusy = true;
-  // Swapping a mask to an image that hasn't been decoded yet paints one frame with
-  // no mask at all, which flashes the blur on and off. Decode first, then swap.
+  // Changing mask-image on a visible layer paints a frame or two with no mask while the
+  // new image loads, so the blur drops out and everything behind the fog pops sharp:
+  // that was the strobe. Instead the new mask goes on the back layer (drawn at ~0
+  // opacity, so it really does load and raster), and only a few frames later do the
+  // two layers swap opacity, which never touches the mask at all.
   const url = mask.toDataURL('image/png');
   const img = new Image();
   img.src = url;
-  img.decode().then(() => requestAnimationFrame(() => {
-    frost.style.webkitMaskImage = frost.style.maskImage = `url("${url}")`;
-    maskImg = img; // keep the decoded image alive
-    maskBusy = false;
-  }), () => { maskBusy = false; });
+  img.decode()
+    .then(async () => {
+      const back = 1 - frontFrost;
+      const el = frosts[back];
+      el.style.webkitMaskImage = el.style.maskImage = `url("${url}")`;
+      maskImgs[back] = img; // keep the decoded image alive
+      await raf(); await raf(); await raf();
+      el.classList.add('front');
+      frosts[frontFrost].classList.remove('front');
+      frontFrost = back;
+    })
+    .catch(() => {})
+    .finally(() => { maskBusy = false; });
 }
 setInterval(updateMask, 110);
 
@@ -724,7 +745,8 @@ function updateCursor(k) {
   cursor.style.transform = `translate(${cx}px, ${cy}px)`;
   cursor.style.opacity = ptr.inside ? '1' : '0';
   let label = '', size = BR * 2;
-  if (ptr.breathing) { label = 'hhhaaaaa'; size = ptr.breathR * 2; }
+  if (ptr.overUI) size = 18;
+  else if (ptr.breathing) { label = 'hhhaaaaa'; size = ptr.breathR * 2; }
   else if (ptr.overUnit) { label = drag ? 'SHAKE SHAKE' : 'DRAG TO SHAKE · CLICK TO ENTER'; size = 96; }
   cursor.classList.toggle('label', !!label);
   cursor.classList.toggle('breath', ptr.breathing);
@@ -784,29 +806,134 @@ document.addEventListener('visibilitychange', () => {
   }
 });
 
+// ───────────────────────────────────────────────────────────── wipe size
+
+const tools = $$('.tool');
+const brSize = $('#brSize');
+function setBR(r) {
+  BR = clamp(Math.round(r), BR_MIN, BR_MAX);
+  localStorage.setItem('denj.br', BR);
+  brSize.textContent = BR;
+  // light up whichever preset is closest
+  let best = null, bd = Infinity;
+  for (const t of tools) { const d = Math.abs(Math.log(+t.dataset.r / BR)); if (d < bd) { bd = d; best = t; } }
+  tools.forEach((t) => t.classList.toggle('on', t === best));
+}
+tools.forEach((t) => t.addEventListener('click', () => setBR(+t.dataset.r)));
+// folded stickers (small screens) open on tap; tapping anywhere else folds them again
+$$('.sticker-head').forEach((h) => h.addEventListener('click', () => h.parentElement.classList.toggle('open')));
+addEventListener('pointerdown', (e) => {
+  $$('.sticker.open').forEach((st) => { if (!st.contains(e.target)) st.classList.remove('open'); });
+});
+setBR(BR);
+
 // ───────────────────────────────────────────────────────────── secret words
 
-let typed = '';
-addEventListener('keydown', (e) => {
-  if (e.key.length !== 1 || e.metaKey || e.ctrlKey || e.altKey) return;
-  typed = (typed + e.key.toLowerCase()).slice(-16);
-  const hit = (w) => typed.endsWith(w) && (typed = '', true);
-  if (hit('melt')) {
+// each secret answers to a few spellings, so near-misses still count
+const SECRETS = [
+  { id: 'melt', hint: 'm e l _', words: ['melt', 'warm', 'heat', 'thaw', 'fire'] },
+  { id: 'blizzard', hint: 'b l i z z _ _ _', words: ['blizzard', 'blizard', 'snow', 'storm'] },
+  { id: 'hello', hint: 'h e l l _', words: ['hello', 'hey', 'hiya', 'helo'] },
+  { id: 'help', hint: 'h e _ p', words: ['help', 'sos'] },
+  { id: 'denj', hint: 'd e n _', words: ['denj', 'sfc', 'shake'] },
+];
+const found = new Set(JSON.parse(localStorage.getItem('denj.found') || '[]'));
+
+function fire(id) {
+  found.add(id);
+  localStorage.setItem('denj.found', JSON.stringify([...found]));
+  renderChips();
+  if (id === 'melt') {
     modes.meltUntil = performance.now() + 12000;
     for (let i = 0; i < 70; i++) setTimeout(() => spawnDrip(rand(0, VW), rand(-10, VH * 0.4), rand(1, 2.2)), i * 60);
     write("ahh it's warm", { mirror: false, size: 70 });
-  } else if (hit('blizzard')) {
+  } else if (id === 'blizzard') {
     modes.blizzardUntil = performance.now() + 15000;
     units.forEach((u) => kick(u, 0.05));
     write('close the door!', { mirror: true, size: 70 });
-  } else if (hit('help')) {
+  } else if (id === 'help') {
     write('no.', { mirror: true, size: 90 });
-  } else if (hit('hello') || hit('hi ')) {
+  } else if (id === 'hello') {
     write('hello yourself', { mirror: true });
-  } else if (hit('denj')) {
+  } else if (id === 'denj') {
     for (const L of letters) { L.vx += rand(-60, 60); L.vy += rand(-60, 30); }
+    units.forEach((u) => kick(u, 0.04));
   }
+}
+
+const chipsEl = $('#chips');
+function renderChips() {
+  chipsEl.innerHTML = '';
+  for (const s of SECRETS) {
+    const b = document.createElement('button');
+    b.className = 'chip' + (found.has(s.id) ? ' found' : '');
+    b.dataset.id = s.id;
+    b.textContent = found.has(s.id) ? s.id : s.hint;
+    b.title = found.has(s.id) ? `type "${s.id}" again` : 'tap to say it';
+    b.addEventListener('click', () => sayIt(s));
+    chipsEl.append(b);
+  }
+}
+renderChips();
+
+// what you've typed is echoed on the listening sticker, with the rest of the word
+// pencilled in faintly as soon as it looks like you're heading for one
+const earTyped = $('#earTyped'), earGhost = $('#earGhost'), earLine = $('.ear-line');
+let typed = '', typedAt = 0;
+function showTyped() {
+  const tail = typed.slice(-14);
+  earTyped.textContent = tail;
+  let ghost = '', near = null;
+  for (let n = Math.min(tail.length, 8); n >= 2 && !near; n--) {
+    const end = tail.slice(-n);
+    for (const s of SECRETS) {
+      const w = s.words.find((w) => w.length > n && w.startsWith(end));
+      if (w) { ghost = w.slice(n); near = s.id; break; }
+    }
+  }
+  earGhost.textContent = ghost;
+  $$('.chip', chipsEl).forEach((c) => c.classList.toggle('near', c.dataset.id === near));
+}
+
+function feed(ch) {
+  if (!/[a-z]/.test(ch)) { typed = ''; showTyped(); return; } // a space or symbol starts a new word
+  typed = (typed + ch).slice(-24);
+  typedAt = performance.now();
+  for (const s of SECRETS) {
+    if (s.words.some((w) => typed.endsWith(w))) {
+      typed = '';
+      earTyped.textContent = s.id;
+      earGhost.textContent = ' ✓';
+      earLine.classList.remove('hit'); void earLine.offsetWidth; earLine.classList.add('hit');
+      $$('.chip', chipsEl).forEach((c) => c.classList.remove('near'));
+      fire(s.id);
+      return;
+    }
+  }
+  showTyped();
+}
+
+// tapping a chip "types" the word for you, a letter at a time
+let saying = false;
+function sayIt(s) {
+  if (saying) return;
+  saying = true;
+  typed = '';
+  [...s.id].forEach((ch, i) => setTimeout(() => {
+    feed(ch);
+    if (i === s.id.length - 1) saying = false;
+  }, 90 * i));
+}
+
+addEventListener('keydown', (e) => {
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  if (e.key === '[' || e.key === ']') { setBR(BR * (e.key === ']' ? 1.18 : 1 / 1.18)); return; }
+  if (e.key === 'Backspace') { typed = typed.slice(0, -1); showTyped(); return; }
+  if (e.key.length !== 1) return;
+  feed(e.key.toLowerCase());
 });
+// the sticker forgets half-typed words after a while
+setInterval(() => { if (typed && performance.now() - typedAt > 6000) { typed = ''; showTyped(); } }, 1000);
 
 // ───────────────────────────────────────────────────────────── receipt
 
@@ -859,8 +986,7 @@ function renderReceipt() {
     center('the snow is also free.'),
     '',
     'secret words (just type them):',
-    '   m _ _ t     b _ _ _ _ _ _ d',
-    '   h _ _ p     d _ _ j',
+    ...SECRETS.map((s) => '   ' + (found.has(s.id) ? `${s.id.toUpperCase()}  ✓` : s.hint)),
     barcode.trim(),
     center('THANK YOU · COME BACK SOON'),
     center('PLEASE DO NOT LICK THE WINDOW'),

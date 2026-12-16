@@ -145,7 +145,7 @@ main { position: relative; z-index: 1; }
 .hero {
   min-height: 100vh; min-height: 100svh;
   display: flex; flex-direction: column; align-items: center; justify-content: center;
-  padding: 56px 60px 30px 70px;
+  padding: 56px 60px 130px 70px;
 }
 
 .title {
@@ -165,7 +165,7 @@ main { position: relative; z-index: 1; }
 .title .ch.broken { animation: buzz 6s infinite; }
 @keyframes buzz {
   0%, 31%, 33%, 35%, 71%, 100% { opacity: 1; }
-  32%, 34%, 72% { opacity: .18; text-shadow: none; }
+  32%, 34%, 72% { opacity: .5; }
 }
 
 .sub {
@@ -385,16 +385,20 @@ main { position: relative; z-index: 1; }
 
 /* ───────────── glass layers ───────────── */
 
-#snow, #fog, #frost { position: fixed; inset: 0; width: 100vw; height: 100vh; pointer-events: none; }
+#snow, #fog, .frost { position: fixed; inset: 0; width: 100vw; height: 100vh; pointer-events: none; }
 #snow  { z-index: 4; }
-#frost {
+/* two blur layers, double-buffered: the hidden one gets the new mask and is shown only
+   once it has painted with it, so the blur never drops out for a frame (the old strobe) */
+.frost {
   z-index: 5;
+  opacity: .002;
   -webkit-backdrop-filter: blur(9px) saturate(1.1);
           backdrop-filter: blur(9px) saturate(1.1);
   -webkit-mask-size: 100% 100%; mask-size: 100% 100%;
   -webkit-mask-repeat: no-repeat; mask-repeat: no-repeat;
   -webkit-mask-image: linear-gradient(#000, #000); mask-image: linear-gradient(#000, #000);
 }
+.frost.front { opacity: 1; }
 #fog { z-index: 6; opacity: .58; }
 
 #cursor {
@@ -433,6 +437,91 @@ main { position: relative; z-index: 1; }
   transform: scale(.6); opacity: 0; transition: transform .8s cubic-bezier(.2,.9,.2,1), opacity .5s;
 }
 #portal.go span { transform: scale(1); opacity: 1; }
+
+/* ───────────── stickers on the glass ───────────── */
+
+.dock { position: fixed; inset: auto 0 0 0; z-index: 8; pointer-events: none; }
+.dock .sticker { position: absolute; bottom: 16px; }
+.dock .tools { left: 58px; }
+.dock .ear { right: 52px; }
+.sticker {
+  pointer-events: auto;
+  padding: 9px 13px 8px;
+  background: #fbf4e3;
+  color: #2b2118;
+  border-radius: 3px;
+  box-shadow: 0 1px 0 rgba(255,255,255,.7) inset, 0 6px 16px rgba(0,0,0,.35);
+  transform: rotate(var(--rot, -1.5deg));
+  transition: transform .3s cubic-bezier(.3, 1.6, .5, 1);
+}
+.sticker:hover { transform: rotate(0deg) translateY(-3px); }
+.sticker::before { /* tape */
+  content: ""; position: absolute; left: 50%; top: -9px; width: 54px; height: 16px; margin-left: -27px;
+  background: rgba(255, 236, 170, .55); border-left: 1px dashed rgba(0,0,0,.08); border-right: 1px dashed rgba(0,0,0,.08);
+  transform: rotate(3deg);
+}
+.ear { --rot: 1.2deg; background: #e7f3ff; min-width: 250px; }
+.sticker-head { all: unset; display: flex; align-items: center; gap: 6px; font: 700 9px/1 var(--mono); letter-spacing: .2em; color: #6b5a48; }
+.ear .sticker-head { color: #3d5774; }
+.sticker-head:focus-visible { outline: 2px solid var(--neon); outline-offset: 3px; }
+.sticker-foot { display: block; margin-top: 6px; font: 400 9px/1 var(--mono); letter-spacing: .08em; color: #8a7a68; }
+.ear .sticker-foot { color: #5f7894; }
+.sticker kbd { font: 700 9px/1 var(--mono); padding: 1px 4px; border: 1px solid currentColor; border-radius: 3px; }
+
+.tool-row { display: flex; gap: 4px; margin-top: 7px; }
+.tool {
+  display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 4px;
+  width: 50px; height: 54px; padding: 0 0 5px;
+  border: 1.5px solid transparent; border-radius: 8px; background: none; color: inherit;
+  font: 600 14px/1 var(--hand); cursor: none;
+}
+@media (pointer: coarse) { .tool { cursor: pointer; } }
+.tool i { width: var(--d); height: var(--d); border-radius: 50%; background: #2b2118; opacity: .25; transition: opacity .2s, transform .2s; }
+.tool:hover i { opacity: .55; transform: scale(1.1); }
+.tool.on { border-color: #2b2118; background: rgba(43, 33, 24, .06); }
+.tool.on i { opacity: 1; background: radial-gradient(circle at 35% 35%, #ffb36b, #ff4f8b); }
+.tool:focus-visible { outline: 2px solid var(--neon); outline-offset: 1px; }
+
+.ear-dot { width: 7px; height: 7px; border-radius: 50%; background: #ff4f8b; box-shadow: 0 0 6px #ff4f8b; animation: twinkle 1.4s ease-in-out infinite; }
+.ear-line {
+  margin-top: 6px; height: 30px; padding: 0 2px; white-space: nowrap; overflow: hidden;
+  font: 700 26px/30px var(--hand); color: #1d3350;
+  border-bottom: 1.5px dashed rgba(29, 51, 80, .3);
+}
+#earGhost { color: rgba(29, 51, 80, .3); }
+.ear-caret { display: inline-block; width: 2px; height: 20px; margin-left: 1px; vertical-align: -2px; background: #ff4f8b; animation: twinkle 1s steps(2) infinite; }
+.ear-line.hit { animation: hit .6s ease-out; }
+@keyframes hit { 30% { color: #ff4f8b; transform: scale(1.06); } }
+
+.chips { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 7px; max-width: 300px; }
+.chip {
+  padding: 3px 8px 2px; border-radius: 99px; border: 1.5px solid #1d3350; background: none;
+  font: 700 11px/1.2 var(--mono); letter-spacing: .12em; color: #1d3350; cursor: none;
+  transition: background .2s, color .2s, transform .2s;
+}
+@media (pointer: coarse) { .chip { cursor: pointer; } }
+.chip:hover, .chip.near { background: #1d3350; color: #e7f3ff; transform: translateY(-1px); }
+.chip.found { border-style: dashed; opacity: .6; }
+.chip.found::after { content: " ✓"; }
+.chip:focus-visible { outline: 2px solid var(--neon); outline-offset: 1px; }
+
+/* when there isn't room beside the globes, the stickers fold down to their headings
+   and open when you tap (or hover) them */
+@media (max-width: 1250px), (max-height: 760px) {
+  .sticker:not(.open):not(:hover):not(:focus-within) > :not(.sticker-head) { display: none; }
+  .sticker:not(.open):not(:hover):not(:focus-within) { padding: 8px 12px; }
+  .sticker .sticker-head::after { content: "▴"; font-size: 11px; }
+  .sticker.open .sticker-head::after, .sticker:hover .sticker-head::after { content: "▾"; }
+  .dock .sticker { bottom: 10px; }
+  .dock .tools { left: 48px; }
+  .dock .ear { right: 44px; min-width: 0; }
+}
+@media (max-width: 720px) {
+  .tool { width: 44px; }
+  .dock .tools { left: 10px; }
+  .dock .ear { right: 42px; }
+  .ear .sticker-foot, .tools .sticker-foot { display: none; }
+}
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; }

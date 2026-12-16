@@ -195,7 +195,7 @@ export class Arsenal {
   refillAll(frac) { for (const id of this.owned) this.refill(id, frac); }
 
   equip(id) {
-    if (!this.owned.has(id) || (id === this.cur && !this.pending)) return;
+    if (!this.owned.has(id) || id === this.pending || (id === this.cur && !this.pending)) return;
     this.pending = id;
     this.switchT = 0.32;
     this.reloading = false;

@@ -104,7 +104,7 @@ export class Game {
     const vp = new RenderPass(this.vmScene, this.vmCamera);
     vp.clear = false; vp.clearDepth = true;
     this.vmPass = vp;
-    this.bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.55, 0.5, 0.82);
+    this.bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.45, 0.45, 0.9);
     this.composer.addPass(rp);
     this.composer.addPass(vp);
     this.composer.addPass(this.bloom);
@@ -346,6 +346,9 @@ export class Game {
           if (input.pressed('KeyN') && !this.waves.active) this.waves.inter = 0.01;
         }
         this.player.update(dt);
+        // aim with this frame's view, not last frame's
+        this.player.applyCamera(this.camera, this.shakeV);
+        this.camera.updateMatrixWorld();
         this.arsenal.update(dt);
         this.nav.update(dt, this.player.pos.x, this.player.pos.z);
         if (!this.shopOpen) {
