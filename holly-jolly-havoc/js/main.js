@@ -50,7 +50,14 @@ $('load-fill').style.width = '100%';
 const screens = ['menu', 'howto', 'settings', 'pause', 'shop', 'gameover'];
 let returnTo = 'menu';
 function show(id) { for (const s of screens) $(s).classList.toggle('hidden', s !== id); }
-function showOverlay(id, from) { returnTo = from; $(id).classList.remove('hidden'); }
+// sub-screens (settings, how to play) replace the screen they were opened from and
+// hand control back to it when closed
+function showOverlay(id, from) { returnTo = from; $(from).classList.add('hidden'); $(id).classList.remove('hidden'); }
+function closeOverlay(id) {
+  $(id).classList.add('hidden');
+  if (returnTo === 'pause' && !(game.state === 'playing' && game.paused && !input.locked)) return;
+  $(returnTo).classList.remove('hidden');
+}
 
 function refreshBest() {
   const parts = [];
@@ -95,8 +102,12 @@ $('btn-howto').addEventListener('click', () => { audio.play('ui'); showOverlay('
 $('btn-settings').addEventListener('click', () => { audio.play('ui'); syncSettingsUI(); showOverlay('settings', 'menu'); });
 document.querySelectorAll('[data-close]').forEach((b) => b.addEventListener('click', () => {
   audio.play('ui');
-  $(b.dataset.close).classList.add('hidden');
+  closeOverlay(b.dataset.close);
 }));
+addEventListener('keydown', (e) => {
+  if (e.code !== 'Escape' || e.repeat) return;
+  for (const id of ['settings', 'howto']) if (!$(id).classList.contains('hidden')) { closeOverlay(id); return; }
+});
 
 // pause / resume
 $('btn-resume').addEventListener('click', () => { input.lock(); });

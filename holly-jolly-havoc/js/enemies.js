@@ -311,7 +311,7 @@ export const TYPES = {
   ginger: { name: 'Gingerbread Raider', hp: 38, speed: 6.4, radius: 0.42, dmg: 8, reach: 1.1, atkTime: 0.3, atkCd: 0.7, cookies: 12, score: 120, unlock: 2, cost: 1, weight: 8, model: modelGinger, height: 1.9, gib: 0xa8642c, voice: 'squeak', hits: [[0.45, 0.34], [1.0, 0.38], [1.55, 0.28, 1]] },
   lobber: { name: 'Snowball Lobber', hp: 90, speed: 2.6, radius: 0.6, dmg: 12, reach: 1.25, atkTime: 0.5, atkCd: 1.2, cookies: 18, score: 180, unlock: 3, cost: 2, weight: 5, model: () => modelSnowman('lobber'), scale: 1.15, height: 2.7, gib: 0xcfe6ff, voice: 'growl', ranged: true, hits: [[0.52, 0.55], [1.22, 0.42], [1.88, 0.32, 1]] },
   mimic: { name: 'Present Mimic', hp: 30, speed: 7.4, radius: 0.5, dmg: 34, reach: 1.6, cookies: 15, score: 150, unlock: 4, cost: 1.5, weight: 5, model: modelMimic, height: 1.2, gib: 0xff4050, voice: 'tick', hits: [[0.65, 0.55, 0]] },
-  nutcracker: { name: 'Nutcracker Soldier', hp: 230, speed: 2.3, radius: 0.5, dmg: 18, reach: 1.3, atkTime: 0.5, atkCd: 1.2, cookies: 35, score: 300, unlock: 6, cost: 3, weight: 4, model: modelNutcracker, height: 3.2, gib: 0xc0182a, voice: 'growl', hits: [[0.55, 0.32], [1.4, 0.42], [2.12, 0.3, 1]] },
+  nutcracker: { name: 'Nutcracker Soldier', hp: 200, speed: 2.3, radius: 0.5, dmg: 18, reach: 1.3, atkTime: 0.5, atkCd: 1.2, cookies: 35, score: 300, unlock: 6, cost: 3, weight: 4, model: modelNutcracker, height: 3.2, gib: 0xc0182a, voice: 'growl', hits: [[0.55, 0.32], [1.4, 0.42], [2.12, 0.3, 1]] },
   reindeer: { name: 'Feral Reindeer', hp: 170, speed: 4.6, radius: 0.7, dmg: 26, reach: 1.5, atkTime: 0.35, atkCd: 1.0, cookies: 30, score: 280, unlock: 7, cost: 3, weight: 3, model: modelReindeer, height: 2.6, gib: 0x8a5a36, voice: 'snort', hits: [[1.25, 0.55], [1.25, 0.5, 0, 0.55], [1.25, 0.5, 0, -0.55], [2.05, 0.3, 1, 0.9]] },
   yeti: { name: 'The Abominable', hp: 2400, speed: 3.1, radius: 1.25, dmg: 30, reach: 2.6, atkTime: 0.6, atkCd: 1.4, cookies: 400, score: 5000, boss: true, model: modelYeti, height: 4.2, gib: 0xe8f4ff, voice: 'roar', hits: [[0.6, 0.7], [1.6, 1.0], [2.75, 0.55, 1]] },
   krampus: { name: 'Krampus', hp: 3000, speed: 5.0, radius: 0.85, dmg: 22, reach: 2.2, atkTime: 0.45, atkCd: 1.0, cookies: 600, score: 8000, boss: true, model: modelKrampus, height: 3.8, gib: 0x3a2a22, voice: 'laugh', hits: [[0.8, 0.5], [1.8, 0.85], [2.85, 0.4, 1]] },
@@ -362,7 +362,7 @@ export class Enemy {
     this.knock = new THREE.Vector3();
     this.yaw = Math.atan2(-pos.x, -pos.z);
     this.state = 'move'; this.stateT = 0; this.cd = 1 + Math.random(); this.cd2 = 2 + Math.random() * 2; this.cd3 = 6;
-    this.walk = Math.random() * 10; this.flashT = 0; this.slowT = 0; this.frozenT = 0; this.stunT = 0;
+    this.walk = Math.random() * 10; this.flashT = 0; this.slowT = 0; this.frozenT = 0; this.stunT = 0; this.burnT = 0; this.burnDps = 0;
     this.losT = 0; this.hasLos = false; this.stuckT = 0; this.lastPos = this.pos.clone(); this.ghostT = 0;
     this.zig = Math.random() * 10; this.dead = false; this.age = 0;
     this.voiceT = 2 + Math.random() * 6;
@@ -428,8 +428,14 @@ export class Enemy {
     return out.set(this.pos.x + s * h.z, this.pos.y + h.y, this.pos.z + c * h.z);
   }
 
+  ignite(dps, time) {
+    this.burnDps = Math.max(this.burnT > 0 ? this.burnDps : 0, dps);
+    this.burnT = Math.max(this.burnT, time);
+  }
+
   hurt(amount, info = {}) {
     if (this.dead) return 0;
+    if (info.weapon && info.weapon !== 'mimic') amount *= this.game.perkDamageMul(this);
     if (this.stunT > 0) amount *= 1.5;
     this.hp -= amount;
     this.flashT = 0.1;
@@ -493,6 +499,12 @@ export class Enemy {
     if (this.eliteStar) { this.eliteStar.rotation.y += dt * 3; this.eliteStar.position.y = T.height * this.scale + 0.3 + Math.sin(this.age * 4) * 0.1; }
     if (this.bar) this.bar.quaternion.copy(g.camera.quaternion);
 
+    if (this.burnT > 0) {
+      this.burnT -= dt;
+      if (Math.random() < dt * 14) g.fx.burst(this.center, { count: 1, color: Math.random() < 0.5 ? 0xff8020 : 0xffd040, speed: 1.5, size: 0.25, life: 0.45, glow: true, gravity: -3 });
+      this.hurt(this.burnDps * dt, { weapon: 'bauble', burn: true });
+      if (this.dead) return;
+    }
     if (this.frozenT > 0) { this.frozenT -= dt; this.root.position.copy(this.pos); return; }
     if (this.stunT > 0) this.stunT -= dt;
     this.slowT -= dt;

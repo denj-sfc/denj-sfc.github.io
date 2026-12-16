@@ -8,12 +8,62 @@ import { SHAPE } from './effects.js';
 
 export const WEAPONS = {
   pistol: { id: 'pistol', name: 'Peppermint Pistol', slot: 1, dmg: 26, rpm: 360, auto: false, mag: 12, reserve: Infinity, reload: 1.1, spread: 0.008, adsSpread: 0.0015, moveSpread: 0.02, bloom: 0.012, recoil: 0.018, kick: 0.05, headMul: 2.2, falloff: [30, 60, 0.6], sound: 'pistol', tracer: 0xffe0e0, adsFov: 0.82, flash: 0xffd0a0, price: 0, desc: 'Reliable peppermint sidearm. Never runs dry.' },
-  flurry: { id: 'flurry', name: 'Flurry SMG', slot: 2, dmg: 14, rpm: 800, auto: true, mag: 40, reserve: 200, maxReserve: 320, reload: 1.6, spread: 0.028, adsSpread: 0.01, moveSpread: 0.025, bloom: 0.004, recoil: 0.009, kick: 0.02, headMul: 1.8, falloff: [18, 40, 0.5], chill: 1.0, sound: 'smg', tracer: 0xdff4ff, adsFov: 0.8, flash: 0xc8f0ff, price: 650, desc: 'Hoses down packed snowballs. Hits chill enemies, slowing them.' },
-  bauble: { id: 'bauble', name: 'Bauble Blaster', slot: 3, dmg: 13, pellets: 10, rpm: 82, auto: true, mag: 6, reserve: 30, maxReserve: 54, reload: 0.48, shellReload: true, spread: 0.075, adsSpread: 0.055, moveSpread: 0.02, bloom: 0, recoil: 0.07, kick: 0.16, headMul: 1.5, falloff: [8, 26, 0.2], knock: 3.2, sound: 'shotgun', tracer: 0xffd070, adsFov: 0.88, flash: 0xffc060, price: 1200, desc: 'Ten glittering pellets per blast. Knocks foes back.' },
-  candle: { id: 'candle', name: 'Roman Candle', slot: 4, dmg: 160, splash: 4.8, projectile: 'rocket', speed: 38, rpm: 75, auto: false, mag: 4, reserve: 12, maxReserve: 24, reload: 2.1, spread: 0, adsSpread: 0, moveSpread: 0, bloom: 0, recoil: 0.06, kick: 0.2, headMul: 1, sound: 'launcher', adsFov: 0.85, flash: 0xffa040, price: 2200, desc: 'Festive fireworks with a big confetti boom. Rocket-jump with care.' },
-  icicle: { id: 'icicle', name: 'Icicle Lance', slot: 5, dmg: 190, pierce: true, rpm: 55, auto: false, mag: 5, reserve: 15, maxReserve: 30, reload: 2.3, spread: 0.0, adsSpread: 0, moveSpread: 0.035, bloom: 0, recoil: 0.09, kick: 0.22, headMul: 2.5, sound: 'rail', tracer: 0x80e8ff, adsFov: 0.32, scope: true, flash: 0x90f0ff, price: 3000, desc: 'Piercing beam of pure frost. Scope in with right-click.' },
+  flurry: { id: 'flurry', name: 'Flurry SMG', slot: 2, dmg: 17, rpm: 880, auto: true, mag: 40, reserve: 200, maxReserve: 320, reload: 1.6, spread: 0.028, adsSpread: 0.01, moveSpread: 0.025, bloom: 0.004, recoil: 0.009, kick: 0.02, headMul: 1.8, falloff: [18, 40, 0.5], chill: 1.0, sound: 'smg', tracer: 0xdff4ff, adsFov: 0.8, flash: 0xc8f0ff, price: 600, desc: 'Hoses down packed snowballs. Hits chill enemies, slowing them.' },
+  bauble: { id: 'bauble', name: 'Bauble Blaster', slot: 3, dmg: 16, pellets: 10, rpm: 92, auto: true, mag: 6, reserve: 30, maxReserve: 54, reload: 0.48, shellReload: true, spread: 0.075, adsSpread: 0.055, moveSpread: 0.02, bloom: 0, recoil: 0.07, kick: 0.16, headMul: 1.5, falloff: [8, 26, 0.2], knock: 3.2, sound: 'shotgun', tracer: 0xffd070, adsFov: 0.88, flash: 0xffc060, price: 1100, desc: 'Ten glittering pellets per blast. Knocks foes back.' },
+  candle: { id: 'candle', name: 'Roman Candle', slot: 4, dmg: 210, splash: 4.8, projectile: 'rocket', speed: 38, rpm: 75, auto: false, mag: 4, reserve: 12, maxReserve: 24, reload: 2.1, spread: 0, adsSpread: 0, moveSpread: 0, bloom: 0, recoil: 0.06, kick: 0.2, headMul: 1, sound: 'launcher', adsFov: 0.85, flash: 0xffa040, price: 1900, desc: 'Festive fireworks with a big confetti boom. Rocket-jump with care.' },
+  icicle: { id: 'icicle', name: 'Icicle Lance', slot: 5, dmg: 260, pierce: true, rpm: 60, auto: false, mag: 5, reserve: 15, maxReserve: 30, reload: 2.3, spread: 0.0, adsSpread: 0, moveSpread: 0.035, bloom: 0, recoil: 0.09, kick: 0.22, headMul: 2.5, sound: 'rail', tracer: 0x80e8ff, adsFov: 0.32, scope: true, flash: 0x90f0ff, price: 2600, desc: 'Piercing beam of pure frost. Scope in with right-click.' },
 };
 export const WEAPON_ORDER = ['pistol', 'flurry', 'bauble', 'candle', 'icicle'];
+
+// Workshop upgrades per weapon. Every level multiplies damage by `grow`; each step
+// also changes a few stats, and level 5 unlocks the weapon's signature trick.
+export const MAX_WLEVEL = 5;
+export const WEAPON_LEVELS = {
+  pistol: { grow: 1.2, costs: [250, 450, 750, 1100], steps: [
+    { text: '+4 magazine', mod: { mag: 4 } },
+    { text: '+25% fire rate', mod: { rpm: 1.25 } },
+    { text: 'Headshots ×3', mod: { headMul: 3 } },
+    { text: 'Candy Cane Rounds: shots pierce', mod: { pierce: true }, sig: true },
+  ] },
+  flurry: { grow: 1.2, costs: [400, 700, 1050, 1500], steps: [
+    { text: '+15 magazine', mod: { mag: 15 } },
+    { text: '30% tighter spread', mod: { spread: 0.7, adsSpread: 0.7, bloom: 0.7 } },
+    { text: '+15% fire rate', mod: { rpm: 1.15 } },
+    { text: 'Frostbite: chilled foes take +30% damage', mod: { frostbite: 1.3 }, sig: true },
+  ] },
+  bauble: { grow: 1.2, costs: [550, 900, 1300, 1850], steps: [
+    { text: '+2 pellets', mod: { pellets: 2 } },
+    { text: '+2 shells', mod: { mag: 2 } },
+    { text: '25% tighter spread, longer range', mod: { spread: 0.75, adsSpread: 0.75, falloff: [11, 32, 0.3] } },
+    { text: 'Dragon Bells: +4 pellets, shots ignite the target', mod: { pellets: 4, burn: true }, sig: true },
+  ] },
+  candle: { grow: 1.2, costs: [700, 1150, 1650, 2300], steps: [
+    { text: '+20% blast radius', mod: { splash: 1.2 } },
+    { text: '+2 rockets per load', mod: { mag: 2 } },
+    { text: '30% faster reload', mod: { reload: 0.7 } },
+    { text: 'Twin Fuse: fires two rockets per shot', mod: { twin: true }, sig: true },
+  ] },
+  icicle: { grow: 1.2, costs: [800, 1300, 1900, 2600], steps: [
+    { text: '+2 charges', mod: { mag: 2 } },
+    { text: '+20% fire rate', mod: { rpm: 1.2 } },
+    { text: '30% faster reload', mod: { reload: 0.7 } },
+    { text: 'Glacial Lance: freezes everything it pierces', mod: { freezeHit: true }, sig: true },
+  ] },
+};
+const ADDITIVE = new Set(['mag', 'pellets']);
+function levelStats(id, lvl) {
+  const L = WEAPON_LEVELS[id], w = { ...WEAPONS[id] };
+  w.level = lvl;
+  w.dmg = WEAPONS[id].dmg * Math.pow(L.grow, lvl - 1);
+  for (let i = 0; i < lvl - 1; i++) {
+    for (const [k, v] of Object.entries(L.steps[i].mod)) {
+      if (typeof v === 'boolean' || Array.isArray(v) || (k === 'headMul') || k === 'frostbite') w[k] = v;
+      else if (ADDITIVE.has(k)) w[k] = (w[k] || 0) + v;
+      else w[k] = w[k] * v;
+    }
+  }
+  return w;
+}
 
 // ------------------------------------------------------------------ viewmodels (forward is -z)
 const Mk = (parent, geo, material, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0) => {
@@ -167,6 +217,8 @@ export class Arsenal {
     this.owned = new Set(['pistol']);
     this.ammo = {};
     for (const id of WEAPON_ORDER) this.ammo[id] = { mag: WEAPONS[id].mag, reserve: WEAPONS[id].reserve };
+    this.level = {}; this.statCache = {};
+    for (const id of WEAPON_ORDER) this.level[id] = 1;
     this.cur = 'pistol'; this.pending = null;
     this.fireCd = 0; this.reloadT = 0; this.reloading = false; this.switchT = 0; this.meleeT = 0; this.meleeCd = 0; this.grenT = 0;
     this.ads = 0; this.bloom = 0; this.recoil = 0; this.recoilYaw = 0; this.kick = 0; this.flashT = 0; this.buffer = 0;
@@ -177,8 +229,21 @@ export class Arsenal {
     this.root.position.set(0, -0.4, 0);
   }
 
-  get def() { return WEAPONS[this.cur]; }
-  magSize(id) { return Math.round(WEAPONS[id].mag * (1 + this.game.up.mag * 0.25)); }
+  // effective stats for a weapon at its current level
+  stats(id) {
+    const lvl = this.level[id];
+    let s = this.statCache[id];
+    if (!s || s.level !== lvl) s = this.statCache[id] = levelStats(id, lvl);
+    return s;
+  }
+  get def() { return this.stats(this.cur); }
+  levelUp(id) {
+    if (this.level[id] >= MAX_WLEVEL) return;
+    this.level[id]++;
+    // top up the magazine to its new size so the upgrade is felt straight away
+    if (this.owned.has(id)) this.ammo[id].mag = Math.max(this.ammo[id].mag, this.magSize(id));
+  }
+  magSize(id) { return Math.round(this.stats(id).mag * (1 + this.game.up.mag * 0.25)); }
   maxReserve(id) { const w = WEAPONS[id]; return w.reserve === Infinity ? Infinity : Math.round(w.maxReserve * (1 + this.game.up.mag * 0.25)); }
 
   give(id) {
@@ -209,7 +274,7 @@ export class Arsenal {
   }
 
   startReload() {
-    const id = this.cur, a = this.ammo[id], w = WEAPONS[id];
+    const id = this.cur, a = this.ammo[id], w = this.stats(id);
     if (this.reloading || this.switchT > 0 || a.mag >= this.magSize(id) || a.reserve <= 0) return;
     this.reloading = true;
     this.reloadT = w.reload * this.game.reloadMul();
@@ -301,7 +366,12 @@ export class Arsenal {
     if (w.projectile) {
       const aim = this.aimPoint(origin, _f);
       const dir = aim.sub(muzzle).normalize();
-      g.projectiles.spawn('rocket', muzzle.clone().addScaledVector(dir, 0.2), dir.multiplyScalar(w.speed), { owner: 'player', dmg: w.dmg * dmgMul, splash: w.splash });
+      const n = w.twin ? 2 : 1;
+      for (let i = 0; i < n; i++) {
+        const d = dir.clone();
+        if (n > 1) d.addScaledVector(_r, (i ? 1 : -1) * 0.035).normalize();
+        g.projectiles.spawn('rocket', muzzle.clone().addScaledVector(d, 0.2).addScaledVector(_r, n > 1 ? (i ? 0.12 : -0.12) : 0), d.multiplyScalar(w.speed), { owner: 'player', dmg: w.dmg * dmgMul, splash: w.splash });
+      }
       g.stats.shots++;
     } else {
       const pellets = w.pellets || 1;
@@ -339,7 +409,12 @@ export class Arsenal {
       let killed = false, head = false;
       for (const [e, rec] of acc) {
         const wasDead = e.dead;
-        e.hurt(rec.dmg, { head: rec.head, point: rec.point, dir: _f.clone(), knock: w.knock ? w.knock * rec.n : 0.6, chill: w.chill, weapon: this.cur });
+        if (w.frostbite && e.slowT > 0) rec.dmg *= w.frostbite;
+        rec.dmg = e.hurt(rec.dmg, { head: rec.head, point: rec.point, dir: _f.clone(), knock: w.knock ? w.knock * rec.n : 0.6, chill: w.chill, weapon: this.cur });
+        if (!e.dead) {
+          if (w.burn) e.ignite(w.dmg * dmgMul * 1.2, 3);
+          if (w.freezeHit) e.frozenT = Math.max(e.frozenT, e.T.boss ? 0.35 : 1.6);
+        }
         if (rec.head) { head = true; g.stats.headshots++; }
         if (!wasDead && e.dead) killed = true;
         g.fx.number(rec.point, rec.dmg, rec.head ? 'head' : 'normal');

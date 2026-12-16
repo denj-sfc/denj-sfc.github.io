@@ -134,7 +134,18 @@ document.addEventListener('pointerover', (e) => {
 
 const fog = $('#fog');
 const fctx = fog.getContext('2d');
-const frosts = $$('.frost');
+// The page builds its own blur layers and stickers instead of expecting index.html to
+// have them: GitHub Pages lets browsers cache each file for 10 minutes, and a stale
+// index.html paired with a fresh index.js must not take the whole page down.
+const oldFrost = $('#frost');
+if (oldFrost) oldFrost.hidden = true;
+const frosts = [0, 1].map(() => {
+  const d = document.createElement('div');
+  d.className = 'frost';
+  d.setAttribute('aria-hidden', 'true');
+  fog.before(d);
+  return d;
+});
 let frontFrost = 0;
 const FS = 0.5;             // fog canvas resolution relative to css px
 const MS = 0.1;             // mask canvas resolution
@@ -808,6 +819,29 @@ document.addEventListener('visibilitychange', () => {
 
 // ───────────────────────────────────────────────────────────── wipe size
 
+// stickers someone left on the inside of the glass
+const dock = document.createElement('div');
+dock.className = 'dock';
+dock.innerHTML = `
+  <div class="sticker tools" role="group" aria-label="Wipe size">
+    <button class="sticker-head" type="button">WIPE WITH</button>
+    <div class="tool-row">
+      <button class="tool" data-r="16" title="fingertip"><i style="--d:8px"></i><span>finger</span></button>
+      <button class="tool" data-r="36" title="two fingers"><i style="--d:13px"></i><span>two</span></button>
+      <button class="tool" data-r="62" title="palm"><i style="--d:19px"></i><span>palm</span></button>
+      <button class="tool" data-r="100" title="sleeve"><i style="--d:26px"></i><span>sleeve</span></button>
+      <button class="tool" data-r="160" title="whole forearm"><i style="--d:34px"></i><span>arm</span></button>
+    </div>
+    <span class="sticker-foot">or press <kbd>[</kbd> <kbd>]</kbd> · <b id="brSize">62</b>px</span>
+  </div>
+  <div class="sticker ear" aria-label="Secret words">
+    <button class="sticker-head" type="button">THE GLASS IS LISTENING <i class="ear-dot"></i></button>
+    <div class="ear-line"><span id="earTyped"></span><span id="earGhost"></span><span class="ear-caret"></span></div>
+    <div class="chips" id="chips"></div>
+    <span class="sticker-foot">type a word anywhere · or tap one</span>
+  </div>`;
+$('#cursor').before(dock);
+
 const tools = $$('.tool');
 const brSize = $('#brSize');
 function setBR(r) {
@@ -822,7 +856,6 @@ function setBR(r) {
 tools.forEach((t) => t.addEventListener('click', () => setBR(+t.dataset.r)));
 // fold the stickers down to their headings if, opened, they'd sit on top of the shop
 // display (measured as if the page were scrolled to the top)
-const dock = $('.dock');
 function fitDock() {
   dock.classList.remove('tight');
   const busy = $$('.title, .sub, .globe, .base, .tag').map((el) => el.getBoundingClientRect())
