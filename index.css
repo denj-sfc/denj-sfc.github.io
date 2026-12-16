@@ -505,17 +505,16 @@ main { position: relative; z-index: 1; }
 .chip.found::after { content: " ✓"; }
 .chip:focus-visible { outline: 2px solid var(--neon); outline-offset: 1px; }
 
-/* when there isn't room beside the globes, the stickers fold down to their headings
+/* when the stickers would cover the globes or their tags (checked in JS), they fold down, the stickers fold down to their headings
    and open when you tap (or hover) them */
-@media (max-width: 1250px), (max-height: 760px) {
-  .sticker:not(.open):not(:hover):not(:focus-within) > :not(.sticker-head) { display: none; }
-  .sticker:not(.open):not(:hover):not(:focus-within) { padding: 8px 12px; }
-  .sticker .sticker-head::after { content: "▴"; font-size: 11px; }
-  .sticker.open .sticker-head::after, .sticker:hover .sticker-head::after { content: "▾"; }
-  .dock .sticker { bottom: 10px; }
-  .dock .tools { left: 48px; }
-  .dock .ear { right: 44px; min-width: 0; }
-}
+.dock.tight .sticker:not(.open):not(:hover):not(:focus-within) > :not(.sticker-head) { display: none; }
+.dock.tight .sticker:not(.open):not(:hover):not(:focus-within) { padding: 8px 12px; }
+.dock.tight .sticker-head::after { content: "▴"; font-size: 11px; }
+.dock.tight .sticker.open .sticker-head::after, .dock.tight .sticker:hover .sticker-head::after { content: "▾"; }
+.dock.tight .sticker { bottom: 10px; }
+.dock.tight .tools { left: 48px; }
+.dock.tight .ear { right: 44px; min-width: 0; }
+
 @media (max-width: 720px) {
   .tool { width: 44px; }
   .dock .tools { left: 10px; }

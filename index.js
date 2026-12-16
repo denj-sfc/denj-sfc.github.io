@@ -820,7 +820,21 @@ function setBR(r) {
   tools.forEach((t) => t.classList.toggle('on', t === best));
 }
 tools.forEach((t) => t.addEventListener('click', () => setBR(+t.dataset.r)));
-// folded stickers (small screens) open on tap; tapping anywhere else folds them again
+// fold the stickers down to their headings if, opened, they'd sit on top of the shop
+// display (measured as if the page were scrolled to the top)
+const dock = $('.dock');
+function fitDock() {
+  dock.classList.remove('tight');
+  const busy = $$('.title, .sub, .globe, .base, .tag').map((el) => el.getBoundingClientRect())
+    .map((r) => ({ l: r.left, r: r.right, t: r.top + scrollY, b: r.bottom + scrollY }));
+  const hit = $$('.sticker', dock).some((st) => {
+    const s = st.getBoundingClientRect();
+    return busy.some((o) => s.left < o.r + 12 && s.right > o.l - 12 && s.top < o.b + 12 && s.bottom > o.t - 12);
+  });
+  dock.classList.toggle('tight', hit);
+}
+document.fonts.ready.then(fitDock);
+// folded stickers open on tap; tapping anywhere else folds them again
 $$('.sticker-head').forEach((h) => h.addEventListener('click', () => h.parentElement.classList.toggle('open')));
 addEventListener('pointerdown', (e) => {
   $$('.sticker.open').forEach((st) => { if (!st.contains(e.target)) st.classList.remove('open'); });
@@ -1011,6 +1025,7 @@ function resize() {
   resizeFog();
   resizeSnow();
   sizeGlobes();
+  fitDock();
 }
 addEventListener('resize', resize);
 resize();
