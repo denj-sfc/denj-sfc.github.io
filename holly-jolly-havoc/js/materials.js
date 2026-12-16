@@ -10,6 +10,8 @@ export function mat(name, opts = {}) {
   const p = { roughness: 0.85, metalness: 0, ...opts };
   if (name && TX[name]) p.map = TX[name];
   if (name && TX[name + '_n']) { p.normalMap = TX[name + '_n']; p.normalScale = new THREE.Vector2(1, 1); }
+  // photo materials carry a roughness map; the material's roughness then scales it
+  if (name && TX[name + '_r']) { p.roughnessMap = TX[name + '_r']; p.roughness = Math.min(1, p.roughness * 1.15); }
   const m = new THREE.MeshStandardMaterial(p);
   cache.set(key, m);
   return m;

@@ -1,5 +1,8 @@
-// Procedural texture generator. Every texture in the game is painted here at load time
-// with tileable noise, cellular patterns and canvas drawing; no image files are used.
+// Textures. Building surfaces (snow, stone, brick, wood, bark, roof tiles) use
+// photo-scanned CC0 materials from Poly Haven (textures/, see textures/CREDITS.md),
+// each with colour, normal and roughness maps. Everything festive and stylised
+// (felt, candy, wrapping paper, sky, sparkles…) is still painted here at load time,
+// and a photo that fails to load falls back to its procedural version.
 import * as THREE from 'three';
 
 export const TX = {};
@@ -610,16 +613,46 @@ function genBarrier() {
   return { barrier: c };
 }
 
+// photo materials: name -> how many times to repeat it on the existing UVs so it
+// shows at its real-world size (world UVs repeat every few metres)
+const PHOTOS = {
+  snow: 2, cobble: 1.75, brick: 2.4, stone: 1.9, planks: 2.4, bark: 1.4, roof: 0.75, crate: 1,
+};
+
+async function loadPhotos(maxAniso, onProgress) {
+  const loader = new THREE.TextureLoader();
+  const names = Object.keys(PHOTOS);
+  let done = 0;
+  const one = async (name, suffix) => {
+    const t = await loader.loadAsync(`textures/${name}${suffix}.jpg`);
+    t.colorSpace = suffix ? THREE.NoColorSpace : THREE.SRGBColorSpace;
+    t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    t.anisotropy = Math.min(16, maxAniso);
+    t.repeat.setScalar(PHOTOS[name]);
+    return t;
+  };
+  await Promise.all(names.map(async (name) => {
+    try {
+      const [map, nor, rough] = await Promise.all([one(name, ''), one(name, '_n'), one(name, '_r')]);
+      TX[name] = map; TX[name + '_n'] = nor; TX[name + '_r'] = rough;
+    } catch (e) {
+      console.warn(`Texture ${name} failed to load, painting it instead`, e);
+    }
+    onProgress?.(++done / names.length * 0.4, 'Unpacking photo textures');
+  }));
+}
+
+// [loading label, generator, photo it can be skipped for]
 const JOBS = [
-  ['Packing snow', genSnow], ['Freezing the pond', genIce], ['Laying bricks', genBrick], ['Carving stone', genStone],
-  ['Setting cobbles', genCobble], ['Sawing planks', genPlanks], ['Nailing crates', genCrate], ['Growing bark', genBark],
+  ['Packing snow', genSnow, 'snow'], ['Freezing the pond', genIce], ['Laying bricks', genBrick, 'brick'], ['Carving stone', genStone, 'stone'],
+  ['Setting cobbles', genCobble, 'cobble'], ['Sawing planks', genPlanks, 'planks'], ['Nailing crates', genCrate, 'crate'], ['Growing bark', genBark, 'bark'],
   ['Growing pine needles', genPine], ['Twisting candy canes', genCandy],
   ['Wrapping presents', () => genWrap('wrap_red', '#b3121f', '#f2c34d', '#f2c34d', 'dots', 251)],
   ['Wrapping presents', () => genWrap('wrap_green', '#17663a', '#eef4ff', '#d4202f', 'stripes', 252)],
   ['Wrapping presents', () => genWrap('wrap_blue', '#1d3f8f', '#dfe8ff', '#e9edf5', 'flakes', 253)],
   ['Wrapping presents', () => genWrap('wrap_gold', '#d9a530', '#a3101c', '#a3101c', 'stars', 254)],
   ['Wrapping presents', () => genWrap('wrap_white', '#f2f4f8', '#1d7a44', '#c0182a', 'trees', 255)],
-  ['Baking gingerbread', genGingerbread], ['Shingling roofs', genRoof], ['Lighting windows', genWindow],
+  ['Baking gingerbread', genGingerbread], ['Shingling roofs', genRoof, 'roof'], ['Lighting windows', genWindow],
   ['Knitting sweaters', genKnit], ['Brushing fur', genFur], ['Polishing metal', genMetal], ['Gilding ornaments', genGold],
   ['Cutting felt', genFelt], ['Painting the aurora', genSky], ['Hanging the moon', genMoon], ['Making sparkles', genAtlas],
   ['Making sparkles', genGlow], ['Making sparkles', genRing], ['Making sparkles', genSplat], ['Making sparkles', genScorch],
@@ -629,9 +662,11 @@ const JOBS = [
 const NON_COLOR = (name) => name.endsWith('_n');
 
 export async function generateTextures(maxAniso = 8, onProgress) {
+  await loadPhotos(maxAniso, onProgress);
   for (let i = 0; i < JOBS.length; i++) {
-    const [label, fn] = JOBS[i];
-    onProgress?.(i / JOBS.length, label);
+    const [label, fn, photo] = JOBS[i];
+    if (photo && TX[photo]) continue;
+    onProgress?.(0.4 + (i / JOBS.length) * 0.6, label);
     await new Promise((r) => setTimeout(r, 0));
     const res = fn();
     for (const [name, canvas] of Object.entries(res)) {
