@@ -4,6 +4,8 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+import { buildEnvironment, GradeShader, addSnowGlitter, buildAurora, GameAOPass } from './graphics.js';
 import { buildWorld, ARENA } from './world.js';
 import { mergeWorld } from './merge.js';
 import { Nav } from './nav.js';
@@ -81,6 +83,13 @@ export class Game {
 
     this.world = buildWorld(this.scene, settings.quality);
     this.mergeStats = mergeWorld(this.scene, (o) => o === this.camera);
+    // image-based lighting, glittering snow and a living aurora
+    const envMap = buildEnvironment(renderer);
+    this.scene.environment = envMap; this.scene.environmentIntensity = 0.6;
+    this.vmScene.environment = envMap; this.vmScene.environmentIntensity = 0.75;
+    addSnowGlitter(this.world.groundMat, this.world.moonDir);
+    this.aurora = buildAurora();
+    this.scene.add(this.aurora);
     this.nav = new Nav(this.world);
     this.fx = new Effects(this);
     this.snow = new Snowfall(this.scene, settings.quality >= 1 ? 5000 : 2500);
@@ -107,7 +116,10 @@ export class Game {
 
   setupComposer() {
     const r = this.renderer;
-    this.composer = new EffectComposer(r);
+    // multisampled targets: post-processing skips the canvas's own anti-aliasing
+    const pr = r.getPixelRatio();
+    const rt = new THREE.WebGLRenderTarget(innerWidth * pr, innerHeight * pr, { type: THREE.HalfFloatType, samples: 4 });
+    this.composer = new EffectComposer(r, rt);
     const rp = new RenderPass(this.scene, this.camera);
     const vp = new RenderPass(this.vmScene, this.vmCamera);
     vp.clear = false; vp.clearDepth = true;
@@ -117,13 +129,32 @@ export class Game {
     this.composer.addPass(vp);
     this.composer.addPass(this.bloom);
     this.composer.addPass(new OutputPass());
+    this.grade = new ShaderPass(GradeShader);
+    this.composer.addPass(this.grade);
+  }
+
+  // Ultra: ambient occlusion on the world (not the gun), created the first time it's needed
+  setAO(on) {
+    if (on && !this.aoPass) {
+      this.aoPass = new GameAOPass(this.scene, this.camera, innerWidth, innerHeight);
+      this.aoPass.blendIntensity = 0.85;
+      this.aoPass.updateGtaoMaterial({ radius: 0.9, distanceExponent: 1.4, thickness: 1.2, scale: 1.1, samples: 12 });
+      this.aoPass.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, rings: 2, samples: 12 });
+      this.composer.insertPass(this.aoPass, 1);
+    }
+    if (this.aoPass) this.aoPass.enabled = on;
   }
 
   applyQuality() {
     const q = this.settings.quality, dpr = window.devicePixelRatio || 1;
     const pr = q >= 2 ? Math.min(dpr, 2) : q === 1 ? Math.min(dpr, 1.25) : Math.min(dpr, 1) * 0.8;
     this.renderer.setPixelRatio(pr);
-    this.world.moonLight.castShadow = q >= 1;
+    const moon = this.world.moonLight;
+    moon.castShadow = q >= 1;
+    const sm = q >= 3 ? 4096 : q >= 2 ? 2048 : 1024;
+    if (moon.shadow.mapSize.x !== sm) { moon.shadow.mapSize.set(sm, sm); moon.shadow.map?.dispose(); moon.shadow.map = null; }
+    this.setAO(q >= 3);
+    document.body.classList.toggle('css-vignette', q < 2);
     this.resize();
   }
 
@@ -555,6 +586,14 @@ export class Game {
       this.hud.update(dt);
     }
     this.world.update(dt, this.time);
+    this.aurora.material.uniforms.time.value = this.time;
+    if (this.grade) {
+      const u = this.grade.uniforms, P = this.player;
+      u.time.value = this.time;
+      u.res.value.set(innerWidth, innerHeight);
+      const low = this.state === 'playing' && !P.dead ? Math.max(0, 1 - P.hp / (P.maxHp * 0.35)) : 0;
+      u.hurt.value += (low * 0.6 - u.hurt.value) * Math.min(1, dt * 4);
+    }
     // chimney smoke
     for (const em of this.world.emitters) if (Math.random() < dt * 4) this.fx.smoke(em.pos);
     this.snow.update(dt, this.camera.position);

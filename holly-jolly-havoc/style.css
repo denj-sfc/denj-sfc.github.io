@@ -357,3 +357,6 @@ table.sb tr.me td { color: var(--gold); }
 .ch-grid.acts button { padding: 7px 8px; font-size: 12px; line-height: 1.2; }
 .ch-grid.acts .ci { font-size: 17px; width: 20px; }
 @media (max-width: 760px) { .ch-grid.acts { grid-template-columns: 1fr 1fr; } }
+
+/* Low / Medium quality skip post-processing: a cheap CSS vignette instead */
+body.css-vignette #hud::before { content: ""; position: absolute; inset: 0; pointer-events: none; background: radial-gradient(ellipse at center, transparent 55%, rgba(0, 4, 16, 0.42) 100%); }

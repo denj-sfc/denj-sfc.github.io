@@ -39,7 +39,8 @@ export function buildWorld(scene, quality = 2) {
   scene.background = TX.sky;
   scene.fog = new THREE.FogExp2(0x1d2f57, 0.0135);
 
-  const hemi = new THREE.HemisphereLight(0x9ab8ff, 0x3a3550, 1.25);
+  // the environment map (graphics.js) adds soft fill light, so the hemisphere is dimmer
+  const hemi = new THREE.HemisphereLight(0x9ab8ff, 0x3a3550, 0.75);
   scene.add(hemi);
   const moonDir = new THREE.Vector3(-0.45, 0.62, -0.64).normalize();
   const moon = new THREE.DirectionalLight(0xc4d8ff, 1.5);
@@ -62,9 +63,10 @@ export function buildWorld(scene, quality = 2) {
   scene.add(moonSprite);
 
   // ---------------------------------------------------------------- ground
-  const ground = mesh(scaleUV(new THREE.PlaneGeometry(320, 320), 80), mat('snow', { roughness: 0.92 }), { cast: false });
+  const ground = mesh(scaleUV(new THREE.PlaneGeometry(320, 320), 80), mat('snow', { roughness: 0.92, color: 0xcfd9ec }), { cast: false });
   ground.rotation.x = -Math.PI / 2;
   scene.add(ground);
+  W.groundMat = ground.material; W.moonDir = moonDir;
   const plaza = mesh(scaleUV(new THREE.CircleGeometry(10.5, 48), 6), mat('cobble', { roughness: 0.8, polygonOffset: true, polygonOffsetFactor: -2 }), { cast: false });
   plaza.rotation.x = -Math.PI / 2; plaza.position.y = 0.01;
   scene.add(plaza);
@@ -164,7 +166,7 @@ export function buildWorld(scene, quality = 2) {
       bulbs.push({ x: Math.cos(a) * r, y: y + 0.4, z: Math.sin(a) * r });
     }
   }
-  const treeLight = new THREE.PointLight(0xffb060, 45, 30, 1.6);
+  const treeLight = new THREE.PointLight(0xffb060, 60, 32, 1.6);
   treeLight.position.set(0, 7.5, 0);
   scene.add(treeLight);
   W.treeLight = treeLight;
@@ -423,7 +425,7 @@ export function buildWorld(scene, quality = 2) {
     addCyl(x, z, 0.16, 4);
     W.lamps.push(new THREE.Vector3(x, 3.95, z));
     if (i < lampLights) {
-      const L = new THREE.PointLight(0xffc27a, 26, 16, 1.7);
+      const L = new THREE.PointLight(0xffc27a, 36, 17, 1.7);
       L.position.set(x, 3.7, z);
       scene.add(L);
     }
