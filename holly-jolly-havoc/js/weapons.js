@@ -118,12 +118,106 @@ const RB = (w, h, d) => roundedBox(w, h, d, Math.min(0.007, Math.min(w, h, d) * 
 const Mk = (parent, geo, material, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0) => {
   const tex = material.userData.tex, size = TILE[tex];
   // candy keeps the spiral stripes its round parts get from their own UVs
-  if (size && (tex !== 'candy' || geo.type === 'BoxGeometry' || geo.type === 'RoundedBoxGeometry')) geo = projectUV(geo, size * (material.map?.repeat.x || 1));
+  if (size && (tex !== 'candy' || geo.type === 'BoxGeometry' || geo.type === 'RoundedBoxGeometry' || geo.type === 'ExtrudeGeometry')) geo = projectUV(geo, size * (material.map?.repeat.x || 1));
   const m = new THREE.Mesh(geo, material);
   m.position.set(x, y, z); m.rotation.set(rx, ry, rz);
   parent.add(m);
   return m;
 };
+// ---- shaped parts
+// Real guns are mostly flat parts cut to a side profile (slides, frames, receivers, stocks)
+// and round parts turned on a lathe (barrels, muzzles, knobs). Profiles are drawn in the
+// gun's side plane as [z, y, cornerRadius?] points; forward is -z.
+function rshape(pts, S = new THREE.Shape()) {
+  const n = pts.length, P = pts.map((p) => new THREE.Vector2(p[0], p[1]));
+  for (let i = 0; i < n; i++) {
+    const p = P[i], r = pts[i][2] || 0;
+    if (!r) { if (i) S.lineTo(p.x, p.y); else S.moveTo(p.x, p.y); continue; }
+    const da = P[(i + n - 1) % n].clone().sub(p), db = P[(i + 1) % n].clone().sub(p);
+    const a = p.clone().addScaledVector(da.normalize(), Math.min(r, da.length() / 2));
+    const b = p.clone().addScaledVector(db.normalize(), Math.min(r, db.length() / 2));
+    if (i) S.lineTo(a.x, a.y); else S.moveTo(a.x, a.y);
+    S.quadraticCurveTo(p.x, p.y, b.x, b.y);
+  }
+  S.closePath();
+  return S;
+}
+// a side profile cut from plate w thick, centred on x = 0 (or x0), its edges bevelled by b;
+// holes are more profiles (a trigger guard's opening, a stock's thumbhole)
+function side(pts, w, b = 0.003, holes = [], x0 = 0) {
+  b = Math.min(b, w * 0.45);
+  const s = rshape(pts);
+  for (const h of holes) s.holes.push(rshape(h, new THREE.Path()));
+  const geo = new THREE.ExtrudeGeometry(s, { depth: Math.max(1e-4, w - 2 * b), bevelEnabled: b > 0, bevelThickness: b, bevelSize: b, bevelOffset: -b, bevelSegments: 2, curveSegments: 5 });
+  geo.translate(0, 0, -(w - 2 * b) / 2);
+  geo.rotateY(-Math.PI / 2);
+  if (x0) geo.translate(x0, 0, 0);
+  return geo;
+}
+// a part turned around the bore line (y = y0, along z): pts are [z, radius], rear to front or back
+function turned(pts, y0 = 0, seg = 20) {
+  const P = [...pts].sort((a, b) => a[0] - b[0]);
+  const geo = new THREE.LatheGeometry(P.map((p) => new THREE.Vector2(Math.max(p[1], 1e-4), p[0])), seg);
+  geo.rotateX(Math.PI / 2);
+  geo.translate(0, y0, 0);
+  return geo;
+}
+// a dark bore at the muzzle, so the barrel reads as hollow
+const bore = (g, r, x, y, z) => Mk(g, new THREE.CircleGeometry(r, 16), new THREE.MeshBasicMaterial({ color: 0x050505 }), x, y, z - 0.0005, 0, Math.PI, 0);
+// a row of grooves cut across a part (slide serrations, grip checkering): thin dark ribs
+function grooves(g, material, n, x, y, z0, dz, w, h, d = 0.0018) {
+  const geo = RB(w, h, d);
+  for (let i = 0; i < n; i++) Mk(g, geo, material, x, y, z0 + i * dz);
+}
+// a screw or pin head on a side face (s = side, +1 right, -1 left)
+function pin(g, material, x, y, z, r = 0.0032) {
+  return Mk(g, new THREE.CylinderGeometry(r, r, 0.002, 10), material, x, y, z, 0, 0, Math.PI / 2);
+}
+// a picatinny rail along z, its top at y
+function rail(g, material, y, z0, z1, w = 0.022) {
+  const L = Math.abs(z1 - z0), zc = (z0 + z1) / 2;
+  Mk(g, RB(w * 0.8, 0.006, L), material, 0, y - 0.006, zc);
+  const tooth = RB(w, 0.004, 0.0052);
+  for (let z = Math.min(z0, z1) + 0.004; z < Math.max(z0, z1) - 0.002; z += 0.01) Mk(g, tooth, material, 0, y - 0.002, z);
+}
+
+// the same, cut from a front-view profile [x, y, r?] and extruded d long along the bore
+function front(pts, d, b = 0.002, holes = []) {
+  b = Math.min(b, d * 0.45);
+  const s = rshape(pts);
+  for (const h of holes) s.holes.push(rshape(h, new THREE.Path()));
+  const geo = new THREE.ExtrudeGeometry(s, { depth: Math.max(1e-4, d - 2 * b), bevelEnabled: b > 0, bevelThickness: b, bevelSize: b, bevelOffset: -b, bevelSegments: 2, curveSegments: 5 });
+  geo.translate(0, 0, -(d - 2 * b) / 2);
+  return geo;
+}
+const rrect = (w, h, r, cx = 0, cy = 0) => [[cx - w / 2, cy - h / 2, r], [cx + w / 2, cy - h / 2, r], [cx + w / 2, cy + h / 2, r], [cx - w / 2, cy + h / 2, r]];
+// a round bar from a to b (wire stocks, bolt handles, bipod legs)
+const _up = new THREE.Vector3(0, 1, 0);
+function rod(g, material, r, a, b, seg = 8) {
+  const A = new THREE.Vector3(...a), B = new THREE.Vector3(...b), d = B.clone().sub(A);
+  const m = Mk(g, new THREE.CylinderGeometry(r, r, d.length(), seg), material, (A.x + B.x) / 2, (A.y + B.y) / 2, (A.z + B.z) / 2);
+  m.quaternion.setFromUnitVectors(_up, d.normalize());
+  return m;
+}
+// a pistol grip hanging from (z0, y0): h tall, d deep, raked back by k (z per y), with finger grooves
+function gripPts(z0, y0, h, d, k = 0.25, fingers = true) {
+  const P = (t, off = 0) => [z0 + h * k * t + off, y0 - h * t];
+  const pts = [[z0, y0]];
+  if (fingers) pts.push([...P(0.32, 0.004), 0.012], [...P(0.55, -0.002), 0.012], [...P(0.78, 0.004), 0.012]);
+  pts.push([...P(1), 0.008], [z0 + h * k + d + 0.004, y0 - h - 0.002, 0.008], [z0 + d + h * k * 0.4 + 0.006, y0 - h * 0.4, 0.04], [z0 + d, y0, 0.006]);
+  return pts;
+}
+// a trigger guard bow from zf (front) back to zr, hanging under y0, and the trigger inside it
+function trigGuard(g, material, zf, zr, y0, dy = 0.03, w = 0.011) {
+  const t = 0.0055;
+  const outer = [[zf, y0 + 0.006], [zf - 0.002, y0 - dy * 0.6, 0.012], [zf + 0.014, y0 - dy, 0.008], [zr, y0 - dy, 0.003], [zr, y0 + 0.006]];
+  const hole = [[zf + t, y0], [zf + t - 0.001, y0 - dy * 0.58, 0.009], [zf + 0.016, y0 - dy + t, 0.006], [zr - 0.004, y0 - dy + t, 0.003], [zr - 0.004, y0]];
+  Mk(g, side(outer, w, 0.002, [hole]), material);
+}
+function trigger(g, material, z, y0, h = 0.022) {
+  Mk(g, side([[z + 0.003, y0 + 0.002], [z - 0.003, y0 - h * 0.55, 0.006], [z + 0.002, y0 - h, 0.003], [z + 0.006, y0 - h + 0.001, 0.002], [z + 0.002, y0 - h * 0.55, 0.004], [z + 0.008, y0 + 0.002]], 0.006, 0.0015), material);
+}
+
 let knitMat = null;
 const knit = () => {
   if (!knitMat) {
@@ -176,15 +270,20 @@ function reticleMat(kind, color) {
   return (reticleCache[key] = new THREE.MeshBasicMaterial({ map: t, color, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false, side: THREE.DoubleSide }));
 }
 const glowDot = (g, color, x, y, z, r = 0.0042) => Mk(g, new THREE.SphereGeometry(r, 8, 6), new THREE.MeshBasicMaterial({ color, toneMapped: false }), x, y, z);
-// a little reflex sight: hood, tinted glass and a reticle centred at (x, y, z)
+// a little reflex sight: a rounded hood on a clamp base, tinted glass and a reticle centred at (x, y, z)
 function reflexSight(g, x, y, z, color, kind = 'dot', size = 1) {
   const dark = F.gun();
-  const W = 0.068 * size, H = 0.056 * size, T = 0.006, D = 0.045;
-  Mk(g, RB(W + 0.012, 0.02, D + 0.03), dark, x, y - H / 2 - 0.012, z);
-  for (const s of [-1, 1]) Mk(g, RB(T, H + T, D), dark, x + s * (W / 2 + T / 2), y, z);
-  Mk(g, RB(W + 2 * T, T, D), dark, x, y + H / 2 + T / 2, z);
+  const W = 0.068 * size, H = 0.056 * size, T = 0.007, D = 0.05;
+  const yt = y - H / 2 - T, yb = yt - 0.016;
+  // hood: a window frame, thicker on top where the battery sits
+  Mk(g, front(rrect(W + 2 * T, H + 2 * T + 0.006, 0.012, 0, 0.003), D, 0.0025, [rrect(W, H, 0.008)]), dark, x, y, z);
+  // clamp base, chamfered at both ends, with its cross-bolt knob on the left
+  Mk(g, side([[z + D / 2 + 0.012, yb], [z + D / 2 + 0.004, yt + 0.002, 0.004], [z - D / 2, yt + 0.002, 0.004], [z - D / 2 - 0.008, yb]], W + 2 * T + 0.006, 0.003, [], x), dark);
+  Mk(g, new THREE.CylinderGeometry(0.0075, 0.0075, 0.008, 14), F.steel(), x - (W / 2 + T + 0.007), yb + 0.007, z + 0.008, 0, 0, Math.PI / 2);
+  // brightness buttons at the back
+  for (const s of [-1, 1]) Mk(g, RB(0.012, 0.006, 0.008), F.poly(), x + s * 0.014, yt + 0.004, z + D / 2 + 0.002);
   // front edge of the hood gets a festive trim
-  Mk(g, RB(W + 2 * T + 0.004, 0.006, 0.006), F.brass(), x, y + H / 2 + T, z - D / 2);
+  Mk(g, front(rrect(W + 2 * T + 0.003, H + 2 * T + 0.009, 0.013, 0, 0.003), 0.004, 0.001, [rrect(W + 0.002, H + 0.002, 0.009)]), F.brass(), x, y, z - D / 2 - 0.001);
   const glass = glassMat(0x9fd8ff, 0.14, { metalness: 0.4 });
   Mk(g, new THREE.PlaneGeometry(W, H), glass, x, y, z - D / 2 + 0.004);
   const s = kind === 'chevron' ? 0.05 : 0.032;
@@ -192,102 +291,227 @@ function reflexSight(g, x, y, z, color, kind = 'dot', size = 1) {
 }
 
 function vmPistol() {
+  // a full-size service pistol: peppermint slide on a red polymer frame
   const g = new THREE.Group();
-  const candy = F.candy();
-  const red = F.poly(0xa8101e);
-  const gold = F.brass();
-  Mk(g, RB(0.055, 0.065, 0.3), candy, 0, 0.055, -0.12);
-  Mk(g, new THREE.CylinderGeometry(0.017, 0.017, 0.05, 10), gold, 0, 0.055, -0.29, Math.PI / 2);
-  Mk(g, RB(0.05, 0.15, 0.075), red, 0, -0.035, 0.0, 0.25);
-  Mk(g, new THREE.CylinderGeometry(0.042, 0.042, 0.012, 20), candy, 0.031, 0.04, -0.05, 0, 0, Math.PI / 2);
-  Mk(g, new THREE.TorusGeometry(0.03, 0.006, 6, 12, Math.PI), gold, 0, 0.0, -0.06, 0, Math.PI / 2, Math.PI);
-  // three-dot iron sights: front post in the rear notch
-  const blk = F.gun();
-  Mk(g, RB(0.007, 0.025, 0.012), blk, 0, 0.1, -0.258);
-  glowDot(g, 0xff4060, 0, 0.104, -0.2515, 0.0034);
-  Mk(g, RB(0.042, 0.012, 0.016), blk, 0, 0.094, -0.004);
-  for (const s of [-1, 1]) {
-    Mk(g, RB(0.012, 0.022, 0.016), blk, s * 0.0135, 0.104, -0.004);
-    glowDot(g, 0x50ff90, s * 0.0135, 0.105, 0.0045, 0.003);
+  const candy = F.candy(), red = F.poly(0xa8101e), gold = F.brass(), blk = F.gun(), steel = F.steel(), cut = F.paint(0x6a0c16);
+  // slide: flat top, chamfered nose, cut down at the rear for the hammer
+  Mk(g, side([[0.032, 0.036], [0.032, 0.072, 0.004], [0.024, 0.078, 0.003], [-0.2, 0.078, 0.005], [-0.218, 0.068, 0.004], [-0.218, 0.036]], 0.032, 0.004), candy);
+  // rear and front cocking serrations on both flanks
+  for (const sx of [-1, 1]) {
+    grooves(g, cut, 7, sx * 0.0162, 0.056, -0.002, 0.0055, 0.0014, 0.03, 0.0014);
+    grooves(g, cut, 4, sx * 0.0162, 0.056, -0.19, 0.0055, 0.0014, 0.026, 0.0014);
   }
-  mittens(g, [0, -0.04, 0.035], [-0.035, -0.06, 0.0]);
-  return { g, muzzle: new THREE.Vector3(0, 0.055, -0.33), sightY: 0.105, hip: [0.27, -0.23, -0.5], ads: -0.33 };
+  // ejection port on the right, with the gold barrel hood showing through it
+  Mk(g, RB(0.002, 0.018, 0.05), blk, 0.0158, 0.062, -0.05);
+  Mk(g, RB(0.004, 0.012, 0.044), gold, 0.0152, 0.064, -0.05);
+  // barrel crown and bore at the nose
+  Mk(g, turned([[-0.219, 0.0095], [-0.224, 0.0095], [-0.224, 0.006]], 0.057), gold);
+  bore(g, 0.0058, 0, 0.057, -0.224);
+  // frame: dust cover with an accessory rail, trigger guard, angled grip and beavertail
+  Mk(g, side([
+    [0.05, 0.037, 0.004], [-0.214, 0.037], [-0.214, 0.014, 0.004], [-0.098, 0.014, 0.004], [-0.103, -0.012, 0.012],
+    [-0.08, -0.028, 0.01], [-0.032, -0.028, 0.004], [-0.004, -0.108, 0.006], [0.05, -0.108, 0.006],
+    [0.036, -0.006, 0.012], [0.064, 0.022, 0.008],
+  ], 0.03, 0.0035, [[[-0.088, 0.011, 0.003], [-0.091, -0.008, 0.009], [-0.076, -0.019, 0.006], [-0.038, -0.019, 0.004], [-0.031, 0.011, 0.002]]]), red);
+  for (const z of [-0.2, -0.185, -0.17, -0.155]) Mk(g, RB(0.032, 0.004, 0.006), blk, 0, 0.013, z);
+  // stippled grip panels with a peppermint medallion, and finger grooves on the front strap
+  for (const sx of [-1, 1]) {
+    Mk(g, side([[-0.024, 0.004, 0.004], [0.002, -0.096, 0.006], [0.038, -0.096, 0.006], [0.026, 0.004, 0.006]], 0.002, 0.0008, [], sx * 0.0155), F.poly(0x8a0d18));
+    Mk(g, new THREE.CylinderGeometry(0.0125, 0.0125, 0.003, 24), candy, sx * 0.0168, -0.04, 0.014, 0, 0, Math.PI / 2);
+    Mk(g, new THREE.TorusGeometry(0.0128, 0.0016, 6, 24), gold, sx * 0.0172, -0.04, 0.014, 0, Math.PI / 2, 0);
+  }
+  // magazine floor plate
+  Mk(g, side([[-0.006, -0.104, 0.002], [-0.008, -0.115, 0.003], [0.054, -0.115, 0.003], [0.052, -0.104, 0.002]], 0.032, 0.003), gold);
+  // trigger: a curved blade in the guard
+  Mk(g, side([[-0.054, 0.012], [-0.06, -0.002, 0.006], [-0.055, -0.013, 0.003], [-0.05, -0.012, 0.002], [-0.053, -0.003, 0.004], [-0.047, 0.012]], 0.006, 0.0015), steel);
+  // hammer, slide stop, takedown lever and pins
+  Mk(g, side([[0.028, 0.05], [0.04, 0.072, 0.004], [0.05, 0.07, 0.003], [0.046, 0.05]], 0.01, 0.002), blk);
+  Mk(g, side([[-0.04, 0.034, 0.002], [-0.096, 0.034, 0.003], [-0.096, 0.027, 0.003], [-0.03, 0.025, 0.003]], 0.003, 0.0008, [], -0.0165), blk);
+  pin(g, blk, -0.0165, 0.03, -0.098, 0.0035);
+  pin(g, blk, -0.0157, 0.022, -0.115, 0.0028);
+  pin(g, steel, -0.0157, 0.02, 0.02, 0.0024); pin(g, steel, 0.0157, 0.02, 0.02, 0.0024);
+  // three-dot sights in dovetails: a front post and a notched rear blade
+  Mk(g, side([[-0.21, 0.078], [-0.207, 0.091, 0.002], [-0.199, 0.091, 0.002], [-0.196, 0.078]], 0.0055, 0.001), blk);
+  glowDot(g, 0xff4060, 0, 0.0865, -0.2075, 0.0026);
+  for (const sx of [-1, 1]) {
+    Mk(g, side([[0.024, 0.078], [0.022, 0.092, 0.002], [0.008, 0.092, 0.001], [0.004, 0.078]], 0.0095, 0.0012, [], sx * 0.0078), blk);
+    glowDot(g, 0x50ff90, sx * 0.0078, 0.0865, 0.0035, 0.0024);
+  }
+  mittens(g, [0, -0.048, 0.026], [-0.032, -0.066, -0.004]);
+  return { g, muzzle: new THREE.Vector3(0, 0.057, -0.226), sightY: 0.0865, hip: [0.25, -0.2, -0.47], ads: -0.3 };
 }
 function vmFlurry() {
+  // a drum-fed submachine gun: enamelled receiver, perforated barrel jacket, wire stock
   const g = new THREE.Group();
-  const ice = F.paint(0xcfe6f5);
-  const dark = F.gun(0xc0cce0);
-  const grip = F.poly(0x3a4250);
+  const ice = F.paint(0xcfe6f5), dark = F.gun(0xc0cce0), blk = F.gun(), grip = F.poly(0x3a4250), steel = F.steel();
   const snow = mat('snow', { roughness: 0.8 });
-  Mk(g, RB(0.075, 0.09, 0.4), ice, 0, 0.05, -0.12);
-  Mk(g, new THREE.CylinderGeometry(0.022, 0.026, 0.2, 10), dark, 0, 0.05, -0.41, Math.PI / 2);
-  Mk(g, new THREE.TorusGeometry(0.028, 0.008, 6, 12), dark, 0, 0.05, -0.5);
-  const drum = Mk(g, new THREE.CylinderGeometry(0.085, 0.085, 0.07, 24, 1, true), glassMat(0xaaddff, 0.35, { side: THREE.DoubleSide }), 0, -0.04, -0.1, 0, 0, Math.PI / 2);
-  void drum;
-  for (let i = 0; i < 6; i++) { const a = (i / 6) * Math.PI * 2; Mk(g, new THREE.SphereGeometry(0.026, 8, 6), snow, 0, -0.04 + Math.sin(a) * 0.05, -0.1 + Math.cos(a) * 0.05); }
-  Mk(g, RB(0.05, 0.13, 0.06), grip, 0, -0.03, 0.03, 0.2);
-  Mk(g, RB(0.04, 0.05, 0.16), grip, 0, 0.0, 0.15, -0.12);
-  const reticle = reflexSight(g, 0, 0.148, -0.08, 0xff3a4a, 'dot');
-  mittens(g, [0, -0.04, 0.06], [-0.01, -0.0, -0.3]);
-  return { g, muzzle: new THREE.Vector3(0, 0.05, -0.52), sightY: 0.148, hip: [0.26, -0.24, -0.47], ads: -0.34, reticle };
+  Mk(g, side([[0.1, 0.02, 0.006], [0.1, 0.078, 0.01], [0.085, 0.087, 0.004], [-0.19, 0.087, 0.004], [-0.205, 0.075, 0.004], [-0.205, 0.02, 0.004]], 0.05, 0.005), ice);
+  rail(g, dark, 0.095, 0.08, -0.18, 0.024);
+  // ejection port right, cocking slot and knob left
+  Mk(g, RB(0.002, 0.016, 0.05), blk, 0.0252, 0.06, -0.07);
+  Mk(g, RB(0.002, 0.006, 0.1), blk, -0.0252, 0.07, -0.04);
+  rod(g, steel, 0.0045, [-0.025, 0.07, -0.01], [-0.042, 0.07, -0.01]);
+  Mk(g, new THREE.SphereGeometry(0.0075, 12, 8), steel, -0.044, 0.07, -0.01);
+  for (const z of [0.07, -0.18]) { pin(g, blk, -0.0255, 0.03, z); pin(g, blk, 0.0255, 0.03, z); }
+  // perforated cooling jacket, barrel and a slotted compensator
+  Mk(g, turned([[-0.205, 0.026], [-0.21, 0.024], [-0.4, 0.024], [-0.405, 0.019]], 0.05, 24), dark);
+  const hole = new THREE.CircleGeometry(0.0055, 12), holeM = new THREE.MeshBasicMaterial({ color: 0x080a10 });
+  for (let z = -0.23; z > -0.39; z -= 0.026) {
+    for (const sx of [-1, 1]) Mk(g, hole, holeM, sx * 0.0243, 0.05, z, 0, sx * Math.PI / 2, 0);
+    Mk(g, hole, holeM, 0, 0.0743, z + 0.013, -Math.PI / 2, 0, 0);
+  }
+  Mk(g, turned([[-0.405, 0.012], [-0.43, 0.012]], 0.05), blk);
+  Mk(g, turned([[-0.43, 0.0165], [-0.468, 0.0165], [-0.472, 0.013]], 0.05), steel);
+  for (const z of [-0.44, -0.452]) Mk(g, RB(0.016, 0.003, 0.005), holeM, 0, 0.066, z);
+  bore(g, 0.008, 0, 0.05, -0.472);
+  // the drum: a glass canister of packed snowballs between two steel faces, on a feed neck
+  Mk(g, side([[-0.03, 0.022], [-0.13, 0.022], [-0.125, 0.0, 0.003], [-0.035, 0.0, 0.003]], 0.044, 0.004), blk);
+  const dc = [0, -0.05, -0.085];
+  Mk(g, new THREE.CylinderGeometry(0.076, 0.076, 0.05, 32, 1, true), glassMat(0xaaddff, 0.3, { side: THREE.DoubleSide }), ...dc, 0, 0, Math.PI / 2);
+  for (const sx of [-1, 1]) {
+    Mk(g, new THREE.TorusGeometry(0.075, 0.007, 8, 32), dark, sx * 0.026, dc[1], dc[2], 0, Math.PI / 2, 0);
+    Mk(g, new THREE.CylinderGeometry(0.02, 0.02, 0.006, 20), dark, sx * 0.027, dc[1], dc[2], 0, 0, Math.PI / 2);
+  }
+  // winding key on the left face
+  Mk(g, side([[-0.07, -0.04, 0.004], [-0.1, -0.04, 0.004], [-0.1, -0.06, 0.004], [-0.07, -0.06, 0.004]], 0.005, 0.0015, [], -0.033), F.brass());
+  for (let i = 0; i < 8; i++) { const a = (i / 8) * Math.PI * 2; Mk(g, new THREE.SphereGeometry(0.019, 10, 8), snow, (i % 2 ? -1 : 1) * 0.009, dc[1] + Math.sin(a) * 0.05, dc[2] + Math.cos(a) * 0.05); }
+  // pistol grip, guard and trigger behind the drum; a vertical foregrip under the jacket
+  trigGuard(g, blk, 0.0, 0.05, 0.02, 0.032);
+  trigger(g, steel, 0.024, 0.018);
+  Mk(g, side(gripPts(0.046, 0.022, 0.12, 0.04, 0.22), 0.034, 0.005), grip);
+  Mk(g, side([[-0.27, 0.028], [-0.34, 0.028], [-0.336, 0.018, 0.003], [-0.274, 0.018, 0.003]], 0.03, 0.003), blk);
+  Mk(g, side([[-0.285, 0.02], [-0.292, -0.065, 0.01], [-0.332, -0.067, 0.01], [-0.326, 0.02]], 0.032, 0.006), grip);
+  for (let i = 0; i < 4; i++) Mk(g, RB(0.034, 0.003, 0.004), blk, 0, -0.005 - i * 0.014, -0.287 - i * 0.0012);
+  // folding wire stock with a rubber butt
+  for (const sx of [-1, 1]) {
+    rod(g, steel, 0.004, [sx * 0.017, 0.07, 0.1], [sx * 0.017, 0.03, 0.28]);
+    rod(g, steel, 0.004, [sx * 0.017, 0.028, 0.1], [sx * 0.017, -0.06, 0.28]);
+  }
+  Mk(g, side([[0.272, 0.042, 0.008], [0.29, 0.042, 0.006], [0.296, -0.075, 0.006], [0.278, -0.075, 0.008]], 0.042, 0.006), grip);
+  const reticle = reflexSight(g, 0, 0.145, -0.06, 0xff3a4a, 'dot');
+  mittens(g, [0, -0.045, 0.085], [0, -0.03, -0.31]);
+  return { g, muzzle: new THREE.Vector3(0, 0.05, -0.475), sightY: 0.145, hip: [0.26, -0.24, -0.47], ads: -0.34, reticle };
 }
 function vmBauble() {
+  // a pump-action shotgun: red enamel receiver, vent-ribbed barrel, walnut pump and stock,
+  // and a glass bauble capping the magazine tube
   const g = new THREE.Group();
-  const gold = F.brass();
-  const wood = F.wood();
-  for (const s of [-1, 1]) {
-    Mk(g, new THREE.CylinderGeometry(0.024, 0.024, 0.55, 16), gold, s * 0.026, 0.06, -0.3, Math.PI / 2);
-    Mk(g, new THREE.TorusGeometry(0.026, 0.007, 8, 16), F.paint(0xc0182a), s * 0.026, 0.06, -0.575);
-  }
-  Mk(g, RB(0.09, 0.08, 0.16), F.steel(0xb4b6c0), 0, 0.045, -0.0);
-  const pump = Mk(g, RB(0.08, 0.05, 0.16), wood, 0, 0.01, -0.28);
-  Mk(g, RB(0.06, 0.09, 0.3), wood, 0, -0.05, 0.2, 0.15);
-  // vent rib with a glowing front bead, and a ghost ring on the receiver
-  const blk = F.gun();
-  Mk(g, RB(0.018, 0.008, 0.5), gold, 0, 0.088, -0.33);
-  Mk(g, RB(0.006, 0.012, 0.006), gold, 0, 0.095, -0.565);
-  glowDot(g, 0xffe070, 0, 0.102, -0.565, 0.0065);
-  Mk(g, new THREE.TorusGeometry(0.019, 0.0045, 8, 20), blk, 0, 0.102, -0.02);
-  Mk(g, RB(0.01, 0.018, 0.012), blk, 0, 0.08, -0.02);
-  mittens(g, [0, -0.04, 0.06], [-0.0, -0.025, -0.28]);
-  return { g, muzzle: new THREE.Vector3(0, 0.06, -0.6), sightY: 0.102, hip: [0.26, -0.25, -0.45], ads: -0.38, pump };
+  const gold = F.brass(), wood = F.wood(), blk = F.gun(), steel = F.steel(), red = F.paint(0x8e0f1c);
+  Mk(g, side([[0.06, 0.0, 0.004], [0.06, 0.066, 0.014], [0.04, 0.08, 0.006], [-0.16, 0.08, 0.004], [-0.166, 0.074, 0.002], [-0.166, 0.0, 0.003]], 0.046, 0.004), red);
+  Mk(g, side([[-0.135, 0.02, 0.01], [-0.135, 0.062, 0.01], [0.022, 0.062, 0.01], [0.022, 0.02, 0.01]], 0.0016, 0.0005, [[[-0.131, 0.024, 0.007], [-0.131, 0.058, 0.007], [0.018, 0.058, 0.007], [0.018, 0.024, 0.007]]], -0.0232), gold);
+  Mk(g, RB(0.002, 0.024, 0.065), blk, 0.0232, 0.05, -0.075);
+  Mk(g, RB(0.03, 0.003, 0.12), blk, 0, 0.0005, -0.06);
+  for (const z of [0.035, -0.145]) { pin(g, gold, -0.0235, 0.012, z); pin(g, gold, 0.0235, 0.012, z); }
+  // barrel with a ventilated rib and a glowing bead
+  Mk(g, turned([[-0.62, 0.0135], [-0.617, 0.0165], [-0.2, 0.0165], [-0.17, 0.019], [-0.166, 0.019]], 0.062, 24), blk);
+  bore(g, 0.012, 0, 0.062, -0.62);
+  Mk(g, RB(0.012, 0.003, 0.44), gold, 0, 0.0845, -0.395);
+  for (let z = -0.19; z > -0.61; z -= 0.04) Mk(g, RB(0.004, 0.006, 0.006), gold, 0, 0.08, z);
+  Mk(g, RB(0.004, 0.006, 0.004), gold, 0, 0.088, -0.61);
+  glowDot(g, 0xffe070, 0, 0.091, -0.61, 0.0042);
+  // ghost-ring rear sight with protective ears
+  Mk(g, new THREE.TorusGeometry(0.011, 0.003, 8, 24), blk, 0, 0.091, 0.02);
+  Mk(g, RB(0.036, 0.008, 0.018), blk, 0, 0.083, 0.02);
+  for (const sx of [-1, 1]) Mk(g, RB(0.005, 0.022, 0.016), blk, sx * 0.016, 0.092, 0.02);
+  // magazine tube, barrel clamp and the bauble cap
+  Mk(g, turned([[-0.505, 0.0125], [-0.166, 0.0125]], 0.03), blk);
+  Mk(g, side([[-0.488, 0.08, 0.004], [-0.5, 0.08, 0.004], [-0.5, 0.016, 0.006], [-0.488, 0.016, 0.006]], 0.03, 0.003), steel);
+  Mk(g, turned([[-0.516, 0.008], [-0.505, 0.009]], 0.03), gold);
+  Mk(g, new THREE.SphereGeometry(0.02, 24, 16), F.paint(0xc0182a), 0, 0.03, -0.534);
+  Mk(g, new THREE.TorusGeometry(0.006, 0.0018, 6, 12), gold, 0, 0.03, -0.5135, 0, Math.PI / 2, 0);
+  // the pump: a grooved walnut forend on two action bars
+  const pts = [[-0.085, 0.02], [-0.078, 0.026]];
+  for (let i = 0; i < 9; i++) { const z = -0.066 + i * 0.015; pts.push([z, 0.026], [z + 0.004, 0.0235], [z + 0.009, 0.0235], [z + 0.013, 0.026]); }
+  pts.push([0.078, 0.026], [0.085, 0.021]);
+  const pump = Mk(g, turned(pts, 0, 24), wood, 0, 0.03, -0.28);
+  for (const sx of [-1, 1]) Mk(pump, RB(0.003, 0.007, 0.08), steel, sx * 0.016, 0.004, 0.11);
+  // brass guard, trigger and a pistol-grip stock with a rubber pad
+  trigGuard(g, gold, -0.002, 0.058, 0.0, 0.03, 0.013);
+  trigger(g, steel, 0.024, -0.002);
+  // the comb drops away from the rib, so aiming looks along the barrel and not into the butt
+  Mk(g, side([[0.055, 0.075, 0.004], [0.1, 0.064, 0.02], [0.36, 0.018, 0.01], [0.372, 0.015, 0.003], [0.375, -0.118, 0.006], [0.36, -0.122, 0.008],
+    [0.22, -0.064, 0.06], [0.158, -0.046, 0.02], [0.146, -0.1, 0.008], [0.11, -0.104, 0.008], [0.07, -0.012, 0.02], [0.055, 0.0, 0.004]], 0.042, 0.006), wood);
+  Mk(g, side([[0.371, 0.018, 0.006], [0.391, 0.018, 0.006], [0.395, -0.121, 0.006], [0.375, -0.123, 0.006]], 0.044, 0.006), F.poly(0x1a1a1a));
+  Mk(g, side([[0.367, 0.018], [0.373, 0.018], [0.377, -0.122], [0.371, -0.122]], 0.0445, 0.002), F.paint(0xf2f2f2));
+  mittens(g, [0, -0.055, 0.122], [0, -0.005, -0.28]);
+  return { g, muzzle: new THREE.Vector3(0, 0.062, -0.62), sightY: 0.091, hip: [0.26, -0.25, -0.45], ads: -0.38, pump };
 }
 function vmCandle() {
+  // a recoilless launcher: paper-wrapped firework tube with a steel venturi, two grips and a shoulder pad
   const g = new THREE.Group();
-  // laminated paper tube, like a real firework
   const tube = mat('wrap_red', { roughness: 0.55, clearcoat: 0.5, clearcoatRoughness: 0.25 });
-  const gold = F.brass();
-  const grip = F.poly(), mount = F.gun();
-  Mk(g, new THREE.CylinderGeometry(0.07, 0.07, 0.7, 24), tube, 0, 0.07, -0.2, Math.PI / 2);
-  for (const z of [-0.52, -0.2, 0.12]) Mk(g, new THREE.TorusGeometry(0.072, 0.012, 6, 18), gold, 0, 0.07, z);
-  const tip = Mk(g, new THREE.ConeGeometry(0.05, 0.12, 12), gold, 0, 0.07, -0.58, -Math.PI / 2);
-  Mk(g, RB(0.045, 0.13, 0.06), grip, 0, -0.04, -0.05, 0.2);
-  Mk(g, RB(0.04, 0.1, 0.05), grip, 0, -0.02, -0.33, 0.1);
+  const gold = F.brass(), grip = F.poly(), blk = F.gun(), steel = F.steel();
+  const Y = 0.07;
+  Mk(g, turned([[-0.548, 0.068], [0.12, 0.068]], Y, 32), tube);
+  Mk(g, turned([[-0.585, 0.071], [-0.582, 0.075], [-0.55, 0.075], [-0.546, 0.071]], Y, 32), gold);
+  Mk(g, turned([[0.115, 0.071], [0.14, 0.064], [0.2, 0.08], [0.212, 0.08], [0.214, 0.075]], Y, 32), blk);
+  bore(g, 0.06, 0, Y, -0.57);
+  Mk(g, new THREE.CircleGeometry(0.06, 24), new THREE.MeshBasicMaterial({ color: 0x050505 }), 0, Y, 0.16);
+  for (const z of [-0.45, -0.17, 0.08]) Mk(g, new THREE.TorusGeometry(0.069, 0.006, 8, 32), gold, 0, Y, z);
+  const tip = Mk(g, new THREE.ConeGeometry(0.05, 0.12, 20), gold, 0, Y, -0.6, -Math.PI / 2);
+  // grip rail under the tube, pistol grip and guard, a front grip and a shoulder pad
+  Mk(g, side([[0.04, 0.006], [-0.36, 0.006], [-0.36, -0.01, 0.004], [0.04, -0.01, 0.004]], 0.034, 0.004), blk);
+  trigGuard(g, blk, -0.07, -0.012, -0.008, 0.03);
+  trigger(g, steel, -0.044, -0.01);
+  Mk(g, side(gripPts(-0.014, -0.006, 0.11, 0.04, 0.2), 0.034, 0.005), grip);
+  Mk(g, side(gripPts(-0.35, -0.006, 0.1, 0.036, 0.1, false), 0.032, 0.005), grip);
+  Mk(g, side([[0.04, 0.006], [0.16, 0.006], [0.15, -0.028, 0.015], [0.06, -0.03, 0.015]], 0.05, 0.008), F.poly(0x1c1c20));
+  for (const z of [-0.2, 0.02]) for (const sx of [-1, 1]) pin(g, gold, sx * 0.0175, -0.002, z, 0.003);
   // side-mounted sight so the tube sits off to the right instead of filling the view
-  Mk(g, RB(0.06, 0.014, 0.04), mount, -0.075, 0.085, -0.12);
-  const reticle = reflexSight(g, -0.115, 0.118, -0.12, 0x50ff90, 'chevron', 1.1);
-  mittens(g, [0, -0.06, -0.03], [0.0, -0.04, -0.33]);
-  return { g, muzzle: new THREE.Vector3(0, 0.07, -0.6), sightY: 0.118, sightX: -0.115, hip: [0.28, -0.26, -0.43], ads: -0.36, tip, reticle };
+  Mk(g, side([[-0.06, 0.07], [-0.18, 0.07], [-0.17, 0.095, 0.006], [-0.07, 0.095, 0.006]], 0.016, 0.003, [], -0.072), blk);
+  Mk(g, RB(0.05, 0.01, 0.1), blk, -0.098, 0.088, -0.12);
+  const reticle = reflexSight(g, -0.115, 0.122, -0.12, 0x50ff90, 'chevron', 1.1);
+  mittens(g, [0, -0.06, 0.012], [0, -0.05, -0.33]);
+  return { g, muzzle: new THREE.Vector3(0, Y, -0.6), sightY: 0.122, sightX: -0.115, hip: [0.28, -0.26, -0.43], ads: -0.4, tip, reticle };
 }
 function vmIcicle() {
+  // a bolt-action precision rifle: steel action in a thumbhole chassis, a long scope,
+  // and a barrel grown from clear ice with a frozen core
   const g = new THREE.Group();
-  // clear ice: cracks and frost from the pond texture show in its surface, not its colour
   const ice = glassMat(0xcff4ff, 0.8, { normalMap: TX.ice_n, roughnessMap: TX.ice_r, roughness: 0.12, depthWrite: true });
   const core = glowMat(0x60e0ff).clone();
-  const dark = F.gun(0xa8bcd8);
-  const crystal = Mk(g, new THREE.CylinderGeometry(0.018, 0.05, 0.75, 6), ice, 0, 0.06, -0.38, -Math.PI / 2);
-  void crystal;
-  Mk(g, new THREE.CylinderGeometry(0.012, 0.012, 0.7, 6), core, 0, 0.06, -0.36, Math.PI / 2);
-  Mk(g, RB(0.08, 0.1, 0.25), dark, 0, 0.04, 0.0);
-  Mk(g, RB(0.05, 0.13, 0.06), F.poly(0x2a3442), 0, -0.04, 0.06, 0.2);
-  Mk(g, RB(0.05, 0.08, 0.2), knit(), 0, 0.03, 0.22);
-  Mk(g, new THREE.CylinderGeometry(0.025, 0.025, 0.22, 12), dark, 0, 0.13, -0.04, Math.PI / 2);
-  Mk(g, new THREE.CylinderGeometry(0.03, 0.025, 0.03, 12), dark, 0, 0.13, -0.16, Math.PI / 2);
-  Mk(g, new THREE.CircleGeometry(0.022, 16), new THREE.MeshBasicMaterial({ color: 0x3aa8d8, toneMapped: false }), 0, 0.13, 0.071);
-  Mk(g, new THREE.CircleGeometry(0.027, 16), new THREE.MeshStandardMaterial({ color: 0x80e8ff, metalness: 0.9, roughness: 0.05, emissive: 0x1a5070 }), 0, 0.13, -0.176, 0, Math.PI, 0);
-  for (let i = 0; i < 3; i++) Mk(g, new THREE.ConeGeometry(0.015, 0.08, 5), ice, Math.cos(i * 2.1) * 0.04, 0.06 + Math.sin(i * 2.1) * 0.04, -0.2, -Math.PI / 2 + 0.3, 0, 0);
-  mittens(g, [0, -0.04, 0.09], [-0.0, 0.0, -0.22]);
-  return { g, muzzle: new THREE.Vector3(0, 0.06, -0.76), sightY: 0.13, hip: [0.26, -0.24, -0.46], ads: -0.25, core };
+  const dark = F.gun(0xa8bcd8), blk = F.gun(), steel = F.steel(), stock = F.poly(0x2a3442), gold = F.brass();
+  // round action, bolt shroud and bolt handle with an ice knob
+  Mk(g, turned([[-0.14, 0.016], [-0.135, 0.02], [0.07, 0.02], [0.076, 0.016], [0.1, 0.014], [0.106, 0.008]], 0.06, 24), dark);
+  Mk(g, RB(0.002, 0.014, 0.06), blk, 0.0195, 0.066, -0.03);
+  rod(g, steel, 0.0045, [0.015, 0.064, 0.05], [0.045, 0.036, 0.058]);
+  Mk(g, new THREE.SphereGeometry(0.011, 16, 12), ice, 0.048, 0.033, 0.059);
+  // thumbhole chassis with a knitted cheek pad and rubber butt
+  Mk(g, side([[-0.32, 0.044, 0.006], [0.085, 0.044, 0.004], [0.12, 0.068, 0.02], [0.38, 0.072, 0.008], [0.39, 0.066, 0.004], [0.392, -0.085, 0.008], [0.37, -0.09, 0.006],
+    [0.25, -0.046, 0.03], [0.165, -0.04, 0.02], [0.148, -0.105, 0.01], [0.108, -0.107, 0.01], [0.078, -0.012, 0.015], [-0.32, 0.004, 0.006]], 0.05, 0.006,
+  [[[0.178, 0.044, 0.012], [0.3, 0.044, 0.015], [0.29, -0.022, 0.015], [0.18, -0.024, 0.012]]]), stock);
+  Mk(g, side([[0.15, 0.068], [0.33, 0.07], [0.33, 0.088, 0.008], [0.15, 0.086, 0.008]], 0.044, 0.006), knit());
+  Mk(g, side([[0.388, 0.07, 0.006], [0.405, 0.07, 0.006], [0.407, -0.086, 0.006], [0.39, -0.088, 0.006]], 0.052, 0.006), F.poly(0x161a20));
+  trigGuard(g, steel, 0.016, 0.078, 0.004, 0.028, 0.012);
+  trigger(g, steel, 0.042, 0.004);
+  Mk(g, side([[-0.062, 0.006], [0.002, 0.006], [-0.002, -0.045, 0.003], [-0.066, -0.045, 0.003]], 0.034, 0.003), blk);
+  Mk(g, side([[-0.068, -0.043, 0.002], [0.004, -0.043, 0.002], [0.002, -0.052, 0.003], [-0.07, -0.052, 0.003]], 0.036, 0.002), gold);
+  // folded bipod under the fore-end
+  Mk(g, RB(0.034, 0.012, 0.02), blk, 0, 0.0, -0.3);
+  for (const sx of [-1, 1]) rod(g, blk, 0.0045, [sx * 0.012, -0.004, -0.3], [sx * 0.012, -0.004, -0.14]);
+  // ice barrel: a six-sided crystal round a glowing core, through a steel barrel nut, ending in a brake
+  Mk(g, turned([[-0.18, 0.02], [-0.14, 0.022]], 0.06, 20), steel);
+  Mk(g, new THREE.CylinderGeometry(0.014, 0.022, 0.52, 6), ice, 0, 0.06, -0.42, -Math.PI / 2);
+  Mk(g, new THREE.CylinderGeometry(0.0075, 0.0075, 0.56, 8), core, 0, 0.06, -0.42, Math.PI / 2);
+  Mk(g, turned([[-0.74, 0.013], [-0.738, 0.019], [-0.685, 0.019], [-0.68, 0.016]], 0.06, 20), dark);
+  for (const z of [-0.7, -0.722]) for (const sx of [-1, 1]) Mk(g, RB(0.003, 0.012, 0.008), new THREE.MeshBasicMaterial({ color: 0x050608 }), sx * 0.0185, 0.06, z);
+  bore(g, 0.009, 0, 0.06, -0.74);
+  // scope: objective bell, tube, turrets and eyepiece on two rings
+  const SY = 0.13;
+  Mk(g, turned([[-0.24, 0.026], [-0.236, 0.031], [-0.19, 0.031], [-0.165, 0.0165], [0.04, 0.0165], [0.065, 0.021], [0.115, 0.022], [0.12, 0.018]], SY, 28), blk);
+  Mk(g, new THREE.CylinderGeometry(0.012, 0.012, 0.016, 20), gold, 0, SY + 0.024, -0.05);
+  Mk(g, new THREE.CylinderGeometry(0.011, 0.011, 0.016, 20), gold, 0.024, SY, -0.05, 0, 0, Math.PI / 2);
+  Mk(g, new THREE.CylinderGeometry(0.009, 0.009, 0.012, 16), blk, -0.022, SY, -0.05, 0, 0, Math.PI / 2);
+  Mk(g, RB(0.022, 0.012, 0.03), blk, 0, SY + 0.012, -0.05);
+  for (const z of [-0.12, 0.015]) {
+    Mk(g, front(rrect(0.046, 0.046, 0.023), 0.016, 0.002, [rrect(0.033, 0.033, 0.0165)]), dark, 0, SY, z);
+    Mk(g, front([[-0.015, 0.078], [0.015, 0.078], [0.011, SY - 0.017], [-0.011, SY - 0.017]], 0.016, 0.002), dark, 0, 0, z);
+    for (const sx of [-1, 1]) Mk(g, new THREE.CylinderGeometry(0.0035, 0.0035, 0.008, 10), F.steel(), sx * 0.024, SY - 0.012, z, 0, 0, Math.PI / 2);
+  }
+  Mk(g, new THREE.CircleGeometry(0.018, 20), new THREE.MeshBasicMaterial({ color: 0x3aa8d8, toneMapped: false }), 0, SY, 0.121);
+  Mk(g, new THREE.CircleGeometry(0.027, 20), new THREE.MeshStandardMaterial({ color: 0x80e8ff, metalness: 0.9, roughness: 0.05, emissive: 0x1a5070 }), 0, SY, -0.238, 0, Math.PI, 0);
+  mittens(g, [0, -0.05, 0.128], [0, -0.012, -0.22]);
+  return { g, muzzle: new THREE.Vector3(0, 0.06, -0.745), sightY: SY, hip: [0.26, -0.24, -0.46], ads: -0.25, core };
 }
 function vmCane() {
   const g = new THREE.Group();
@@ -298,25 +522,44 @@ function vmCane() {
   return g;
 }
 function vmRifle() {
+  // a nutcracker-red assault rifle: stamped receiver, wooden furniture, curved magazine
   const g = new THREE.Group();
-  const red = F.paint(0xb3121f);
-  const gold = F.brass();
-  const wood = F.wood();
-  const blk = F.gun();
+  const red = F.paint(0xb3121f), gold = F.brass(), wood = F.wood(), blk = F.gun(), steel = F.steel();
   // receiver ends just behind the rear sight, so aiming doesn't put a red slab under your eye
-  Mk(g, RB(0.07, 0.085, 0.34), red, 0, 0.05, -0.14);
-  Mk(g, new THREE.CylinderGeometry(0.016, 0.018, 0.36, 10), blk, 0, 0.065, -0.48, Math.PI / 2);
-  Mk(g, RB(0.062, 0.06, 0.26), wood, 0, 0.032, -0.38);
-  for (const z of [-0.29, -0.47]) Mk(g, new THREE.TorusGeometry(0.037, 0.007, 6, 14), gold, 0, 0.042, z);
-  Mk(g, RB(0.045, 0.15, 0.06), F.poly(), 0, -0.065, -0.13, -0.22);
-  Mk(g, RB(0.045, 0.12, 0.055), wood, 0, -0.05, 0.03, 0.25);
+  Mk(g, side([[0.045, 0.018, 0.004], [0.045, 0.08, 0.008], [0.03, 0.092, 0.005], [-0.18, 0.092, 0.006], [-0.2, 0.08, 0.004], [-0.21, 0.074, 0.002], [-0.21, 0.022, 0.004], [-0.17, 0.016, 0.004]], 0.05, 0.005), red);
+  Mk(g, RB(0.052, 0.0014, 0.2), blk, 0, 0.071, -0.075);
+  for (const z of [0.03, 0.012, -0.15, -0.19]) { pin(g, gold, -0.0255, 0.03, z, 0.0026); pin(g, gold, 0.0255, 0.03, z, 0.0026); }
+  // ejection port, charging handle and the long safety lever on the right
+  Mk(g, RB(0.002, 0.018, 0.06), blk, 0.0252, 0.062, -0.07);
+  Mk(g, RB(0.016, 0.009, 0.012), steel, 0.032, 0.064, -0.125);
+  Mk(g, side([[-0.015, 0.062], [-0.11, 0.054, 0.003], [-0.11, 0.047, 0.003], [-0.015, 0.054]], 0.003, 0.001, [], 0.0265), steel);
+  // barrel, gas block and tube, slanted muzzle brake, front sight base
+  Mk(g, turned([[-0.62, 0.011], [-0.21, 0.013]], 0.05, 20), blk);
+  Mk(g, turned([[-0.672, 0.012], [-0.668, 0.0145], [-0.62, 0.0145]], 0.05, 20), blk);
+  bore(g, 0.0075, 0, 0.05, -0.672);
+  Mk(g, side([[-0.42, 0.04, 0.003], [-0.455, 0.04, 0.003], [-0.448, 0.092, 0.006], [-0.42, 0.092, 0.004]], 0.026, 0.004), blk);
+  Mk(g, turned([[-0.43, 0.0105], [-0.36, 0.0105]], 0.08, 16), blk);
+  Mk(g, side([[-0.585, 0.055], [-0.615, 0.055], [-0.612, 0.084, 0.003], [-0.588, 0.084, 0.003]], 0.016, 0.003), blk);
+  // wooden handguards held by gold bands
+  Mk(g, side([[-0.215, 0.07], [-0.36, 0.07], [-0.36, 0.09, 0.01], [-0.215, 0.094, 0.008]], 0.034, 0.008), wood);
+  Mk(g, side([[-0.215, 0.072], [-0.39, 0.072], [-0.39, 0.034, 0.008], [-0.37, 0.022, 0.01], [-0.24, 0.022, 0.01], [-0.215, 0.03, 0.004]], 0.056, 0.008), wood);
+  for (const z of [-0.21, -0.395]) Mk(g, RB(0.06, 0.058, 0.008), gold, 0, 0.049, z);
+  // curved magazine with a gold floor plate
+  const mag = [[-0.1, 0.02], [-0.158, 0.02], [-0.168, -0.05, 0.08], [-0.2, -0.148, 0.006], [-0.153, -0.168, 0.006], [-0.116, -0.068, 0.08]];
+  Mk(g, side(mag, 0.028, 0.003), blk);
+  Mk(g, side([[-0.206, -0.146, 0.003], [-0.15, -0.17, 0.003], [-0.152, -0.178, 0.003], [-0.208, -0.155, 0.003]], 0.032, 0.002), gold);
+  // guard, trigger, pistol grip
+  trigGuard(g, steel, -0.09, -0.018, 0.018, 0.028, 0.01);
+  trigger(g, steel, -0.06, 0.016);
+  Mk(g, side(gripPts(-0.018, 0.02, 0.115, 0.038, 0.24), 0.032, 0.005), F.poly());
   // stock drops away from the sight line so it sits below the view when aiming, not under your eye
-  Mk(g, RB(0.05, 0.07, 0.24), wood, 0, -0.022, 0.15, 0.2);
+  Mk(g, side([[0.04, 0.086, 0.004], [0.1, 0.07, 0.01], [0.33, 0.006, 0.008], [0.34, 0.004], [0.345, -0.11], [0.33, -0.114, 0.006], [0.15, -0.036, 0.06], [0.06, 0.012, 0.01], [0.04, 0.016, 0.004]], 0.044, 0.006), wood);
+  Mk(g, side([[0.338, 0.008, 0.004], [0.352, 0.007, 0.004], [0.357, -0.112, 0.004], [0.343, -0.116, 0.004]], 0.046, 0.004), blk);
   // nutcracker hat badge on the left of the receiver: seen from the hip, out of the sight line
   const hatM = F.paint(0x161616);
-  Mk(g, new THREE.CylinderGeometry(0.019, 0.024, 0.03, 12), hatM, -0.05, 0.055, -0.06, 0, 0, Math.PI / 2);
-  Mk(g, new THREE.CylinderGeometry(0.0245, 0.0245, 0.007, 12), gold, -0.039, 0.055, -0.06, 0, 0, Math.PI / 2);
-  Mk(g, new THREE.CylinderGeometry(0.02, 0.02, 0.003, 12), F.paint(0xc0182a), -0.0655, 0.055, -0.06, 0, 0, Math.PI / 2);
+  Mk(g, new THREE.CylinderGeometry(0.019, 0.024, 0.03, 12), hatM, -0.04, 0.055, -0.06, 0, 0, Math.PI / 2);
+  Mk(g, new THREE.CylinderGeometry(0.0245, 0.0245, 0.007, 12), gold, -0.029, 0.055, -0.06, 0, 0, Math.PI / 2);
+  Mk(g, new THREE.CylinderGeometry(0.02, 0.02, 0.003, 12), F.paint(0xc0182a), -0.0555, 0.055, -0.06, 0, 0, Math.PI / 2);
   // Iron sights, both centred on the sight line (y = 0.138). Both stand on risers so the line runs
   // well clear of the receiver; with it just above the receiver, aiming showed a wall of red.
   // rear aperture ring with protective ears, on a riser on the receiver
@@ -331,26 +574,42 @@ function vmRifle() {
   glowDot(g, 0xffd040, 0, 0.138, -0.6, 0.0032);
   Mk(g, new THREE.TorusGeometry(0.016, 0.0025, 6, 16, Math.PI), blk, 0, 0.132, -0.6);
   for (const s of [-1, 1]) Mk(g, RB(0.005, 0.012, 0.006), blk, s * 0.016, 0.126, -0.6);
-  mittens(g, [0, -0.045, 0.06], [0, -0.01, -0.36]);
-  return { g, muzzle: new THREE.Vector3(0, 0.065, -0.67), sightY: 0.138, hip: [0.26, -0.24, -0.47], ads: -0.36 };
+  mittens(g, [0, -0.05, 0.014], [0, 0.0, -0.31]);
+  return { g, muzzle: new THREE.Vector3(0, 0.05, -0.672), sightY: 0.138, hip: [0.26, -0.24, -0.47], ads: -0.36 };
 }
 function vmAurora() {
+  // an energy rifle: a sculpted silver receiver, a glass chamber of captured aurora wound with
+  // coils, and an emitter bell at the muzzle
   const g = new THREE.Group();
-  const silver = F.steel(0xe0e4ec);
-  const dark = F.gun(0xb0b8d0);
-  const gold = F.brass();
+  const silver = F.steel(0xe0e4ec), dark = F.gun(0xb0b8d0), blk = F.gun(), gold = F.brass(), grip = F.poly(0x30343c);
   const glow = new THREE.MeshBasicMaterial({ color: 0x60ff9a, toneMapped: false });
-  Mk(g, new THREE.CylinderGeometry(0.05, 0.06, 0.3, 14), silver, 0, 0.05, -0.1, Math.PI / 2);
-  Mk(g, new THREE.CylinderGeometry(0.034, 0.034, 0.24, 20), glassMat(0x9affd0, 0.35), 0, 0.05, -0.32, Math.PI / 2);
-  Mk(g, new THREE.CylinderGeometry(0.012, 0.012, 0.26, 8), glow, 0, 0.05, -0.32, Math.PI / 2);
-  for (let i = 0; i < 4; i++) Mk(g, new THREE.TorusGeometry(0.04, 0.008, 6, 16), dark, 0, 0.05, -0.22 - i * 0.065);
-  Mk(g, new THREE.CylinderGeometry(0.03, 0.078, 0.06, 18), silver, 0, 0.05, -0.47, Math.PI / 2);
-  Mk(g, new THREE.SphereGeometry(0.024, 10, 8), glow, 0, 0.05, -0.5);
-  for (let i = 0; i < 3; i++) { const a = (i / 3) * Math.PI * 2; Mk(g, RB(0.012, 0.05, 0.12), gold, Math.cos(a) * 0.06, 0.05 + Math.sin(a) * 0.06, -0.05, 0, 0, a); }
-  Mk(g, RB(0.045, 0.13, 0.06), F.poly(0x30343c), 0, -0.05, -0.02, 0.25);
-  const reticle = reflexSight(g, 0, 0.13, -0.12, 0x60ff9a, 'dot', 0.9);
-  mittens(g, [0, -0.05, 0.03], [0, -0.025, -0.3]);
-  return { g, muzzle: new THREE.Vector3(0, 0.05, -0.52), sightY: 0.13, hip: [0.26, -0.24, -0.45], ads: -0.34, reticle, glowCore: glow };
+  Mk(g, side([[0.1, 0.02, 0.01], [0.1, 0.078, 0.02], [0.07, 0.094, 0.01], [-0.15, 0.09, 0.02], [-0.205, 0.074, 0.01], [-0.205, 0.026, 0.01], [-0.15, 0.012, 0.01]], 0.058, 0.008), silver);
+  for (const sx of [-1, 1]) {
+    Mk(g, side([[0.07, 0.03, 0.012], [0.07, 0.072, 0.012], [-0.15, 0.07, 0.012], [-0.17, 0.03, 0.012]], 0.002, 0.0008, [], sx * 0.0292), dark);
+    Mk(g, RB(0.002, 0.004, 0.2), glow, sx * 0.0302, 0.051, -0.045);
+  }
+  rail(g, blk, 0.099, 0.07, -0.15, 0.024);
+  // the chamber: glass round a glowing core, wound with coils and caged by gold struts
+  Mk(g, new THREE.CylinderGeometry(0.034, 0.034, 0.24, 24), glassMat(0x9affd0, 0.35), 0, 0.05, -0.325, Math.PI / 2);
+  Mk(g, new THREE.CylinderGeometry(0.012, 0.012, 0.26, 10), glow, 0, 0.05, -0.325, Math.PI / 2);
+  for (let i = 0; i < 4; i++) Mk(g, new THREE.TorusGeometry(0.038, 0.006, 8, 24), dark, 0, 0.05, -0.24 - i * 0.055);
+  for (let i = 0; i < 3; i++) { const a = (i / 3) * Math.PI * 2 + Math.PI / 2; Mk(g, RB(0.008, 0.008, 0.25), gold, Math.cos(a) * 0.044, 0.05 + Math.sin(a) * 0.044, -0.325); }
+  // emitter bell, its glowing heart and a lower handguard
+  Mk(g, turned([[-0.505, 0.062], [-0.5, 0.066], [-0.47, 0.05], [-0.445, 0.042]], 0.05, 32), silver);
+  Mk(g, new THREE.CircleGeometry(0.06, 32), dark, 0, 0.05, -0.495, 0, Math.PI, 0);
+  Mk(g, new THREE.SphereGeometry(0.022, 16, 12), glow, 0, 0.05, -0.497);
+  Mk(g, side([[-0.205, 0.016], [-0.41, 0.016], [-0.405, -0.004, 0.008], [-0.21, -0.004, 0.008]], 0.046, 0.006), grip);
+  for (let i = 0; i < 6; i++) Mk(g, RB(0.048, 0.003, 0.006), blk, 0, 0.0, -0.24 - i * 0.026);
+  // guard, trigger, grip and a skeleton stock
+  trigGuard(g, dark, 0.0, 0.058, 0.014, 0.03);
+  trigger(g, F.steel(), 0.026, 0.012);
+  Mk(g, side(gripPts(0.056, 0.016, 0.115, 0.04, 0.24), 0.034, 0.005), grip);
+  // the stock drops below the sight line so aiming looks over it, not into its butt
+  Mk(g, side([[0.1, 0.07, 0.006], [0.3, 0.035, 0.01], [0.31, -0.08, 0.01], [0.285, -0.084, 0.01], [0.17, -0.02, 0.03], [0.1, 0.02, 0.006]], 0.03, 0.006,
+  [[[0.14, 0.052, 0.01], [0.27, 0.022, 0.012], [0.27, -0.05, 0.012], [0.18, 0.004, 0.015], [0.14, 0.02, 0.008]]]), grip);
+  const reticle = reflexSight(g, 0, 0.14, -0.06, 0x60ff9a, 'dot', 0.9);
+  mittens(g, [0, -0.05, 0.096], [0, -0.03, -0.3]);
+  return { g, muzzle: new THREE.Vector3(0, 0.05, -0.51), sightY: 0.14, hip: [0.26, -0.24, -0.45], ads: -0.34, reticle, glowCore: glow };
 }
 const BUILDERS = { pistol: vmPistol, flurry: vmFlurry, bauble: vmBauble, candle: vmCandle, icicle: vmIcicle, rifle: vmRifle, aurora: vmAurora };
 
@@ -668,7 +927,7 @@ export class Arsenal {
             const n = res.world;
             g.fx.impact(end, n, end.y < 0.05 ? 'snow' : 'stone');
             // a mark where it struck: a bullet hole, a splat of snow, or a burst of frost
-            if (end.y > 0.05 && n.box?.hard && !n.box.door) g.fx.bulletMark(end, n, this.cur === 'flurry' ? 'snow' : this.cur === 'icicle' ? 'frost' : 'hole');
+            if (!n.box?.door) g.fx.markShot(origin, _d, res.t, this.cur === 'flurry' ? 'snow' : this.cur === 'icicle' ? 'frost' : 'hole');
             if (end.y < 0.05 && this.cur === 'flurry' && Math.random() < 0.3) g.fx.decal(end.x, end.z, 'splat', 0.5);
           }
         }

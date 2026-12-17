@@ -109,31 +109,34 @@ function markTexture(kind) {
   let seed = kind.length * 977;
   const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
   if (kind === 'hole') {
-    // chipped halo: lighter dust where the surface flaked away
-    for (let i = 0; i < 34; i++) {
-      const a = rnd() * Math.PI * 2, r = 14 + rnd() * 30, w = 3 + rnd() * 8;
-      g.fillStyle = `rgba(${215 + rnd() * 40},${205 + rnd() * 40},${190 + rnd() * 40},${0.35 + rnd() * 0.35})`;
-      g.beginPath(); g.arc(C + Math.cos(a) * r * 0.6, C + Math.sin(a) * r * 0.6, w, 0, Math.PI * 2); g.fill();
+    // drawn per pixel: a dark punched core, a ring of freshly chipped (paler) material
+    // that reads on dark wood and pale stone alike, splinters and hairline cracks
+    const img = g.createImageData(S, S), d = img.data;
+    const rough = [], cracks = [];
+    for (let i = 0; i < 24; i++) rough.push(0.75 + rnd() * 0.5);
+    for (let i = 0; i < 9; i++) cracks.push([rnd() * Math.PI * 2, 0.5 + rnd() * 0.5]);
+    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+      const dx = x + 0.5 - C, dy = y + 0.5 - C, r = Math.hypot(dx, dy) / C, a = Math.atan2(dy, dx);
+      const f = ((a / (Math.PI * 2)) + 1) % 1 * 24, i0 = Math.floor(f) % 24, j = rough[i0] + (rough[(i0 + 1) % 24] - rough[i0]) * (f - Math.floor(f));
+      const core = 0.2 * j, rim = 0.4 * j;
+      let R = 0, G = 0, B = 0, A = 0;
+      if (r < core) { const k = r / core; R = G = B = 8 + 20 * k; A = 1; }
+      else if (r < rim) {
+        // chipped ring: pale fresh material, darkest just outside the hole
+        const k = (r - core) / (rim - core);
+        const pale = Math.sin(k * Math.PI) ** 0.7;
+        R = 40 + 55 * pale; G = 35 + 48 * pale; B = 30 + 40 * pale; A = 0.75 * (1 - k ** 2);
+      }
+      for (const [ca, cl] of cracks) {
+        let da = (((a - ca) % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2); da = Math.min(da, Math.PI * 2 - da);
+        const w = 0.018 / Math.max(r, 0.05);
+        if (r > core && r < cl && da < w) { const k = 1 - da / w; R = R * (1 - k) + 12 * k; G = G * (1 - k) + 10 * k; B = B * (1 - k) + 8 * k; A = Math.max(A, 0.85 * k * (1 - r / cl)); }
+      }
+      // soft soot beyond the rim
+      if (r >= rim && r < 0.95) { const k = 1 - (r - rim) / (0.95 - rim); R = G = B = 20; A = Math.max(A, 0.35 * k * k); }
+      const o = (y * S + x) * 4; d[o] = R; d[o + 1] = G; d[o + 2] = B; d[o + 3] = A * 255;
     }
-    // soot ring
-    let gr = g.createRadialGradient(C, C, 6, C, C, 40);
-    gr.addColorStop(0, 'rgba(20,16,12,0.85)'); gr.addColorStop(0.45, 'rgba(30,24,18,0.45)'); gr.addColorStop(1, 'rgba(30,24,18,0)');
-    g.fillStyle = gr; g.beginPath(); g.arc(C, C, 40, 0, Math.PI * 2); g.fill();
-    // hairline cracks
-    g.strokeStyle = 'rgba(15,12,10,0.7)'; g.lineCap = 'round';
-    for (let i = 0; i < 7; i++) {
-      let a = rnd() * Math.PI * 2, x = C, y = C, len = 14 + rnd() * 34;
-      g.lineWidth = 1.6; g.beginPath(); g.moveTo(x, y);
-      for (let d = 0; d < len; d += 5) { a += (rnd() - 0.5) * 0.7; x += Math.cos(a) * 5; y += Math.sin(a) * 5; g.lineTo(x, y); g.lineWidth = Math.max(0.5, 1.6 - d / len); }
-      g.stroke();
-    }
-    // the torn hole: jagged rim, dark core
-    g.beginPath();
-    for (let i = 0; i <= 20; i++) { const a = (i / 20) * Math.PI * 2, r = 9 + rnd() * 5; i ? g.lineTo(C + Math.cos(a) * r, C + Math.sin(a) * r) : g.moveTo(C + Math.cos(a) * r, C + Math.sin(a) * r); }
-    g.fillStyle = 'rgba(40,32,26,1)'; g.fill();
-    gr = g.createRadialGradient(C - 1, C - 1, 0, C, C, 10);
-    gr.addColorStop(0, 'rgba(0,0,0,1)'); gr.addColorStop(1, 'rgba(10,8,6,0.95)');
-    g.fillStyle = gr; g.beginPath(); g.arc(C, C, 7, 0, Math.PI * 2); g.fill();
+    g.putImageData(img, 0, 0);
   } else if (kind === 'snow') {
     for (let i = 0; i < 40; i++) {
       const a = rnd() * Math.PI * 2, r = rnd() ** 1.6 * 52, w = (1 - r / 60) * 14 + 2;
@@ -166,6 +169,20 @@ function markTexture(kind) {
   return t;
 }
 
+// Normal map for a bullet hole: a raised, chipped lip around a deep pit, so the mark
+// catches whatever light is about rather than being a flat sticker.
+function holeNormalTexture() {
+  const S = 64, C = S / 2, c = document.createElement('canvas'); c.width = c.height = S;
+  const g = c.getContext('2d'), img = g.createImageData(S, S), d = img.data;
+  const h = (x, y) => { const r = Math.hypot(x - C, y - C) / C; return r < 0.2 ? -0.6 + r * 3 : r < 0.4 ? 0.2 * Math.sin((r - 0.2) / 0.2 * Math.PI) : 0; };
+  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+    const nx = (h(x - 1, y) - h(x + 1, y)) * 1.5, ny = (h(x, y + 1) - h(x, y - 1)) * 1.5, L = Math.hypot(nx, ny, 1);
+    const o = (y * S + x) * 4; d[o] = (nx / L * 0.5 + 0.5) * 255; d[o + 1] = (ny / L * 0.5 + 0.5) * 255; d[o + 2] = (1 / L * 0.5 + 0.5) * 255; d[o + 3] = 255;
+  }
+  g.putImageData(img, 0, 0);
+  return new THREE.CanvasTexture(c);
+}
+
 export class Effects {
   constructor(game) {
     this.game = game;
@@ -195,7 +212,7 @@ export class Effects {
     this.marks = {};
     const mg = new THREE.PlaneGeometry(1, 1);
     for (const [kind, n, tex, opts] of [
-      ['hole', 200, markTexture('hole'), { roughness: 0.95 }],
+      ['hole', 200, markTexture('hole'), { roughness: 0.9, normalMap: holeNormalTexture() }],
       ['snow', 80, markTexture('snow'), { roughness: 0.6, color: 0xf6f9ff }],
       ['frost', 80, markTexture('frost'), { roughness: 0.25, metalness: 0.1, emissive: 0x2a4a66, emissiveIntensity: 0.4 }],
     ]) {
@@ -306,7 +323,7 @@ export class Effects {
     this._mq.setFromUnitVectors(this._mz, nv);
     this._mq2.setFromAxisAngle(this._mz, Math.random() * Math.PI * 2);
     this._mq.multiply(this._mq2);
-    const s = (kind === 'hole' ? 0.2 : kind === 'snow' ? 0.34 : 0.3) * (0.8 + Math.random() * 0.45);
+    const s = (kind === 'hole' ? 0.16 : kind === 'snow' ? 0.34 : 0.3) * (0.8 + Math.random() * 0.45);
     // a little proud of the surface, and a hair more for each newer mark so overlaps don't fight
     const off = 0.008 + pool.next * 0.00002;
     this._mm.compose(this._ms.set(pos.x + nv.x * off, pos.y + nv.y * off, pos.z + nv.z * off), this._mq, this._mv.set(s, s, s));
@@ -314,6 +331,18 @@ export class Effects {
     pool.next = (pool.next + 1) % pool.n;
     pool.m.count = Math.min(pool.n, Math.max(pool.m.count, pool.next === 0 ? pool.n : pool.next));
     pool.m.instanceMatrix.needsUpdate = true;
+  }
+
+  // A shot from o along d (normalised) stopped against the scenery's collider t metres
+  // away: mark the drawn surface there, whatever it is. Snow just swallows the shot.
+  markShot(o, d, t, kind = 'hole') {
+    const S = this.game.surfaces;
+    if (!S) return;
+    const h = S.hit(o, d, Math.max(0, t - 0.75), t + 0.4);
+    if (!h) return;
+    const map = h.mesh.material.map;
+    if (map && map === TX.snow) return;
+    this.bulletMark(h.point, h.normal, kind);
   }
 
   // ------------------------------------------------------------ ground decals

@@ -206,10 +206,10 @@ export class Session {
         if (ev[8] !== 0) audio.play(W.sound, { pos: r.pos, vol: 0.7, pitch: 0.95 + Math.random() * 0.1 });
         // leave the same mark on the wall as the shooter sees
         const d = b.clone().sub(a), L = d.length();
-        if (L > 0.1 && b.y > 0.05) {
+        if (L > 0.1) {
           d.divideScalar(L);
           const h = rayWorld(g.world, a.x, a.y, a.z, d.x, d.y, d.z, L + 0.3);
-          if (h && Math.abs(h.t - L) < 0.3 && h.box?.hard && !h.box.door) g.fx.bulletMark(b, { x: h.nx, y: h.ny, z: h.nz }, ev[1] === 'flurry' ? 'snow' : ev[1] === 'icicle' ? 'frost' : 'hole');
+          if (h && Math.abs(h.t - L) < 0.3 && !h.box?.door) g.fx.markShot(a, d, h.t, ev[1] === 'flurry' ? 'snow' : ev[1] === 'icicle' ? 'frost' : 'hole');
         }
         return;
       }

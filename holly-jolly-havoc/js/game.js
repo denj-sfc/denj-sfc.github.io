@@ -8,6 +8,7 @@ import { buildWorld } from './world.js';
 import { POOL_SIZES } from './lightpool.js';
 import { AutoRes } from './autores.js';
 import { mergeWorld, buildShadowProxy } from './merge.js';
+import { Surfaces } from './surfaces.js';
 import { Nav } from './nav.js';
 import { Effects, Snowfall } from './effects.js';
 import { ZONES, BOUNDS } from './layout.js';
@@ -92,6 +93,8 @@ export class Game {
     this.chronicles = new Chronicles(this);
     this.mergeStats = mergeWorld(this.scene, (o) => o === this.camera);
     this.shadowProxy = buildShadowProxy(this.world.shadowGroup, this.mergeStats.merged);
+    // the drawn scenery's triangles, so bullet marks land on what you can see
+    this.surfaces = new Surfaces(this.scene, (o) => o === this.camera || o === this.world.shadowGroup);
     // the shadow map is drawn once a frame by render(), not by every pass that draws the scene
     renderer.shadowMap.autoUpdate = false;
     // image-based lighting, glittering snow and a living aurora

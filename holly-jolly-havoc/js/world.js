@@ -115,10 +115,19 @@ export function buildWorld(scene, quality = 2) {
   sceneAdd(moon, moon.target);
   W.moonLight = moon;
   // the shadow map covers 100 m around whoever is looking, not the whole village
+  // It follows in whole shadow-map texels, measured across the moon's view: moved by
+  // anything else, every shadow edge is rasterised afresh and the stair-steps along it
+  // crawl and pop as you walk.
+  const lf = moonDir.clone().negate(), lr = new THREE.Vector3().crossVectors(lf, new THREE.Vector3(0, 1, 0)).normalize();
+  const lu = new THREE.Vector3().crossVectors(lr, lf).normalize(), _ft = new THREE.Vector3();
   W.followShadow = (p) => {
-    const x = Math.round(p.x / 2) * 2, z = Math.round(p.z / 2) * 2;
-    if (moon.target.position.x === x && moon.target.position.z === z) return;
-    moon.target.position.set(x, 0, z); moon.position.copy(moonDir).multiplyScalar(70).add(moon.target.position);
+    const c = moon.shadow.camera, texel = (c.right - c.left) / moon.shadow.mapSize.x;
+    const r = Math.round((p.x * lr.x + p.y * lr.y + p.z * lr.z) / texel) * texel;
+    const u = Math.round((p.x * lu.x + p.y * lu.y + p.z * lu.z) / texel) * texel;
+    const f = p.x * lf.x + p.y * lf.y + p.z * lf.z;
+    _ft.copy(lr).multiplyScalar(r).addScaledVector(lu, u).addScaledVector(lf, f);
+    if (_ft.distanceToSquared(moon.target.position) < 1e-10) return;
+    moon.target.position.copy(_ft); moon.position.copy(moonDir).multiplyScalar(70).add(_ft);
     moon.target.updateMatrixWorld();
   };
   const moonSprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: TX.moon, fog: false, depthWrite: false, toneMapped: false, color: 0xffffff }));
@@ -668,7 +677,9 @@ export function buildWorld(scene, quality = 2) {
     // floor and ceiling
     const fm = Z.floor === 'planks' ? mat('planks', { roughness: 0.7, color: 0xd0a070, polygonOffset: true, polygonOffsetFactor: -2 }) : k === 'bakery' ? checkerMat() : mat('cobble', { roughness: 0.75, color: 0xc8d0e0, polygonOffset: true, polygonOffsetFactor: -2 });
     flat(w, d, cx, cz, fm, Z.floor === 'planks' ? 2.4 : 2);
-    const ceil = mesh(scaleUV(new THREE.PlaneGeometry(w, d), w / 2.4, d / 2.4), mat('planks', { color: 0x6a4a34, roughness: 0.9, side: THREE.DoubleSide }), { cast: false });
+    // the ceiling casts: it seals the building off from moonlight that gets in under the
+    // roof through the gable ends (which don't cast), or that light lands on the floor
+    const ceil = mesh(scaleUV(new THREE.PlaneGeometry(w, d), w / 2.4, d / 2.4), mat('planks', { color: 0x6a4a34, roughness: 0.9, side: THREE.DoubleSide }));
     ceil.rotation.x = Math.PI / 2; ceil.position.set(cx, Z.ceil, cz);
     scene.add(ceil);
     addCollider(cx, Z.ceil, cz, w, 0.4, d, { ceiling: true });
@@ -1308,7 +1319,12 @@ export function makeSack({ r = 0.45, h = 1.1, color = 0xffffff, flat = 0.8, lump
   const prof = [[0, 0], [0.7, 0], [0.92, 0.04], [1, 0.16], [1, 0.42], [0.93, 0.6], [0.76, 0.74], [0.5, 0.83], [0.27, 0.87], [0.21, 0.895], [0.27, 0.94], [0.38, 0.99], [0.4, 1.0], [0.3, 0.985], [0.15, 0.95], [0, 0.94]];
   const geo = new THREE.LatheGeometry(prof.map(([x, y]) => new THREE.Vector2(x * r, y * h)), 40);
   const f = sackShape(r, h, flat, lump, seed, lean), p = geo.attributes.position;
-  for (let i = 0; i < p.count; i++) { const v = f(p.getX(i), p.getY(i), p.getZ(i)); p.setXYZ(i, v[0], v[1], v[2]); }
+  // each vertex's angle round the sack and height before it is pushed out of shape (the label's UVs)
+  const ang = new Float32Array(p.count), hgt = new Float32Array(p.count);
+  for (let i = 0; i < p.count; i++) {
+    ang[i] = Math.atan2(p.getX(i), p.getZ(i)); hgt[i] = p.getY(i);
+    const v = f(p.getX(i), p.getY(i), p.getZ(i)); p.setXYZ(i, v[0], v[1], v[2]);
+  }
   geo.computeVertexNormals();
   scaleUV(geo, Math.round((Math.PI * 2 * r) / weave), (h * 1.4) / weave);
   g.add(mesh(geo, mat('burlap', { color, roughness: 0.95 })));
@@ -1327,10 +1343,25 @@ export function makeSack({ r = 0.45, h = 1.1, color = 0xffffff, flat = 0.8, lump
       sackDecals.set(word, t);
     }
     const flourDecal = sackDecals.get(word);
-    const lg = new THREE.CylinderGeometry(r, r, h * 0.22, 16, 2, true, -0.55, 1.1), lp = lg.attributes.position;
-    lg.translate(0, h * 0.3, 0);
-    for (let i = 0; i < lp.count; i++) { const v = f(lp.getX(i) * 1.004, lp.getY(i), lp.getZ(i) * 1.004); lp.setXYZ(i, v[0], v[1], v[2]); }
-    lg.computeVertexNormals();
+    // the label is a copy of the body's own triangles around the front, lifted a few
+    // millimetres along the surface: it can never sink into the cloth between rows
+    const A0 = -0.55, A1 = 0.55, Y0 = h * 0.19, Y1 = h * 0.41;
+    const idx = geo.index, nrm = geo.attributes.normal, lpos = [], lnrm = [], luv = [];
+    for (let t = 0; t < idx.count; t += 3) {
+      const tri = [idx.getX(t), idx.getX(t + 1), idx.getX(t + 2)];
+      // only triangles that overlap the label (the texture is clear outside it)
+      if (tri.every((i) => ang[i] < A0 - 0.2) || tri.every((i) => ang[i] > A1 + 0.2)) continue;
+      if (tri.some((i) => Math.abs(ang[i]) > 1.2) || tri.every((i) => hgt[i] < Y0) || tri.every((i) => hgt[i] > Y1)) continue;
+      for (const i of tri) {
+        lpos.push(p.getX(i) + nrm.getX(i) * 0.003, p.getY(i) + nrm.getY(i) * 0.003, p.getZ(i) + nrm.getZ(i) * 0.003);
+        lnrm.push(nrm.getX(i), nrm.getY(i), nrm.getZ(i));
+        luv.push((ang[i] - A0) / (A1 - A0), (hgt[i] - Y0) / (Y1 - Y0));
+      }
+    }
+    const lg = new THREE.BufferGeometry();
+    lg.setAttribute('position', new THREE.Float32BufferAttribute(lpos, 3));
+    lg.setAttribute('normal', new THREE.Float32BufferAttribute(lnrm, 3));
+    lg.setAttribute('uv', new THREE.Float32BufferAttribute(luv, 2));
     const decal = new THREE.Mesh(lg, new THREE.MeshStandardMaterial({ map: flourDecal, transparent: true, alphaTest: 0.3, roughness: 0.95, polygonOffset: true, polygonOffsetFactor: -2 }));
     decal.userData.dynamic = true; g.add(decal);
   }
