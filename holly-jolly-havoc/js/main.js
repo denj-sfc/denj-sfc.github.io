@@ -5,8 +5,12 @@ import { Input } from './input.js';
 import { audio } from './audio.js';
 import { setupMultiplayer } from './lobby.js';
 import { Cheats } from './cheats.js';
+import { VERSION_LABEL, DATE } from './version.js';
 
 const $ = (id) => document.getElementById(id);
+
+// version label on the loading screen, menu and pause screen
+for (const el of document.querySelectorAll('[data-ver]')) { el.textContent = VERSION_LABEL; el.title = `Updated ${DATE}`; }
 
 // ------------------------------------------------------------------ settings
 const DEFAULTS = { sens: 1, fov: 80, vol: 0.8, music: 0.5, sfx: 0.9, quality: 2, invertY: false, showFps: false, difficulty: 'naughty' };

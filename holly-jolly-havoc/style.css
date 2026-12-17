@@ -357,3 +357,7 @@ table.sb tr.me td { color: var(--gold); }
 
 /* Low / Medium quality skip post-processing: a cheap CSS vignette instead */
 body.css-vignette #hud::before { content: ""; position: absolute; inset: 0; pointer-events: none; background: radial-gradient(ellipse at center, transparent 55%, rgba(0, 4, 16, 0.42) 100%); }
+
+/* ---------------------------------------------------------------- version */
+.ver { font-size: 12px; letter-spacing: 1px; color: rgba(220, 235, 255, 0.55); margin: 6px 0 0; }
+.ver.corner { position: absolute; right: 14px; bottom: 10px; margin: 0; text-shadow: 0 1px 3px #000; }

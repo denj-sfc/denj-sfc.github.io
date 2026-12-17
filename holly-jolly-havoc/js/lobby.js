@@ -4,6 +4,7 @@ import { Session } from './mp.js';
 import { TEAM_COLORS } from './remote.js';
 import { DIFFICULTY } from './waves.js';
 import { audio } from './audio.js';
+import { BUILD } from './version.js';
 
 const $ = (id) => document.getElementById(id);
 const hex = (c) => '#' + c.toString(16).padStart(6, '0');
@@ -62,7 +63,10 @@ export function setupMultiplayer({ game, input, show, unlockAudio, toMenu }) {
     status('Connecting…', true);
     const c = new Connection();
     c.onSys = onSys;
-    c.onMsg = (from, d) => { if (game.mp && game.mp.conn === c) game.mp.onMsg(from, d); };
+    c.onMsg = (from, d) => {
+      if (d && d.ver !== undefined) { checkBuild(c, from, d.ver); return; }
+      if (game.mp && game.mp.conn === c) game.mp.onMsg(from, d);
+    };
     c.onClose = (reason) => { if (conn === c) lost(reason); };
     try {
       await c.open(code, { name: playerName(), ...extra });
@@ -74,6 +78,7 @@ export function setupMultiplayer({ game, input, show, unlockAudio, toMenu }) {
     setBusy(false);
     conn = c;
     $('lb-chat-log').innerHTML = '';
+    c.send('all', { ver: BUILD });
     unlockAudio();
     audio.play('ui');
     if (conn.meta.state === 'playing') { sysLine('Joined a game in progress.'); startGame(); }
@@ -144,6 +149,14 @@ export function setupMultiplayer({ game, input, show, unlockAudio, toMenu }) {
       addLine(logId, d);
     }
   }
+  // players on different builds can desync: tell them who should refresh
+  function checkBuild(c, from, ver) {
+    if (ver === BUILD || c !== conn) return;
+    const who = c.name(from);
+    sysLine(ver < BUILD
+      ? `⚠ ${who} is on an older version (build ${ver}, you have ${BUILD}). They should refresh the page (Ctrl+Shift+R).`
+      : `⚠ ${who} has a newer version (build ${ver}, you have ${BUILD}). Refresh the page (Ctrl+Shift+R) to update.`);
+  }
   function sysLine(text) {
     for (const logId of ['lb-chat-log', 'chat-log']) {
       const d = document.createElement('div');
@@ -163,7 +176,7 @@ export function setupMultiplayer({ game, input, show, unlockAudio, toMenu }) {
   function onSys(m) {
     switch (m.sys) {
       case 'players':
-        if (m.joined) sysLine(`${m.joined.name} joined.`);
+        if (m.joined) { sysLine(`${m.joined.name} joined.`); conn?.send(m.joined.id, { ver: BUILD }); }
         if (m.left) sysLine(`${m.left.name} left.`);
         if (game.mp) {
           game.mp.syncRoster();
