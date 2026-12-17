@@ -14,7 +14,10 @@ and are released under **CC0** (public domain). They were resized, recompressed 
 | bark | [pine_bark](https://polyhaven.com/a/pine_bark) | Dimitrios Savva |
 | roof | [clay_roof_tiles](https://polyhaven.com/a/clay_roof_tiles), with snow added | Amal Kumar |
 | crate | built from [weathered_planks](https://polyhaven.com/a/weathered_planks) | Dario Barresi, Dimitrios Savva |
+| walnut (gun stocks) | [dark_wood](https://polyhaven.com/a/dark_wood) | Dimitrios Savva, Dario Barresi, Rico Cilliers |
+| rock (boulders) | [rock_boulder_dry](https://polyhaven.com/a/rock_boulder_dry) | Dimitrios Savva, Rico Cilliers |
 
 Each texture has a colour map (`name.jpg`), an OpenGL normal map (`name_n.jpg`) and a
 roughness map (`name_r.jpg`). All other textures in the game are generated in code
-(`js/textures.js`).
+(`js/textures.js`), most of them (metal, gun steel, brass, enamel, grip polymer, wool,
+felt, fur, candy, ice, pine) with their own normal and roughness maps as well.

@@ -1,8 +1,9 @@
-// Textures. Building surfaces (snow, stone, brick, wood, bark, roof tiles) use
-// photo-scanned CC0 materials from Poly Haven (textures/, see textures/CREDITS.md),
-// each with colour, normal and roughness maps. Everything festive and stylised
-// (felt, candy, wrapping paper, sky, sparkles…) is still painted here at load time,
-// and a photo that fails to load falls back to its procedural version.
+// Textures. Building surfaces (snow, stone, brick, wood, bark, roof tiles), boulders
+// and gun stocks use photo-scanned CC0 materials from Poly Haven (textures/, see
+// textures/CREDITS.md), each with colour, normal and roughness maps. Everything else
+// (metals, fabrics, candy, ice, wrapping paper, sky, sparkles…) is painted here at
+// load time, most of it with its own normal and roughness maps too, and a photo that
+// fails to load falls back to a procedural version.
 import * as THREE from 'three';
 
 export const TX = {};
@@ -30,10 +31,12 @@ function valueNoise(seed, px, py = px) {
   return (x, y) => {
     const xi = Math.floor(x), yi = Math.floor(y);
     const xf = x - xi, yf = y - yi;
-    const x0 = ((xi % px) + px) % px, x1 = (x0 + 1) % px;
-    const y0 = ((yi % py) + py) % py, y1 = (y0 + 1) % py;
+    // wrap with one modulo per axis (this runs millions of times while loading)
+    let x0 = xi % px; if (x0 < 0) x0 += px;
+    let y0 = yi % py; if (y0 < 0) y0 += py;
+    const x1 = x0 + 1 === px ? 0 : x0 + 1, r0 = y0 * px, r1 = (y0 + 1 === py ? 0 : y0 + 1) * px;
     const u = xf * xf * (3 - 2 * xf), v = yf * yf * (3 - 2 * yf);
-    const a = g[y0 * px + x0], b = g[y0 * px + x1], c = g[y1 * px + x0], d = g[y1 * px + x1];
+    const a = g[r0 + x0], b = g[r0 + x1], c = g[r1 + x0], d = g[r1 + x1];
     return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
   };
 }
@@ -60,15 +63,16 @@ function worley(seed, n) {
   const out = { f1: 0, f2: 0, id: 0 };
   return (u, v) => {
     const x = u * n, y = v * n, xi = Math.floor(x), yi = Math.floor(y);
-    let f1 = 9, f2 = 9, id = 0;
+    // compare squared distances; one square root each at the end
+    let f1 = 81, f2 = 81, id = 0;
     for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
       const cx = xi + dx, cy = yi + dy;
       const wx = ((cx % n) + n) % n, wy = ((cy % n) + n) % n, k = wy * n + wx;
-      const px = cx + pts[k * 2], py = cy + pts[k * 2 + 1];
-      const d = Math.hypot(x - px, y - py);
+      const ox = x - cx - pts[k * 2], oy = y - cy - pts[k * 2 + 1];
+      const d = ox * ox + oy * oy;
       if (d < f1) { f2 = f1; f1 = d; id = ids[k]; } else if (d < f2) f2 = d;
     }
-    out.f1 = f1; out.f2 = f2; out.id = id;
+    out.f1 = Math.sqrt(f1); out.f2 = Math.sqrt(f2); out.id = id;
     return out;
   };
 }
@@ -100,12 +104,61 @@ function normalFromHeight(H, size, strength = 2) {
   return paint(size, size, (u, v, x, y, out) => {
     const l = H[y * size + ((x - 1) & m)], r = H[y * size + ((x + 1) & m)];
     const t = H[((y - 1) & m) * size + x], b = H[((y + 1) & m) * size + x];
-    let nx = -(r - l) * strength, ny = (b - t) * strength, nz = 1;
-    const len = Math.hypot(nx, ny, nz);
+    const nx = -(r - l) * strength, ny = (b - t) * strength, nz = 1;
+    const len = Math.sqrt(nx * nx + ny * ny + 1);
     out[0] = (nx / len * 0.5 + 0.5) * 255; out[1] = (ny / len * 0.5 + 0.5) * 255; out[2] = (nz / len * 0.5 + 0.5) * 255;
   });
 }
 const put = (out, c, k = 1) => { out[0] = c[0] * k; out[1] = c[1] * k; out[2] = c[2] * k; };
+
+// Paint colour, height and roughness in one pass. fn writes colour into out[0..2] and
+// roughness into out[4], and returns height (0..1). Roughness maps are relative: mat()
+// multiplies them by the material's roughness, so they average about 0.87.
+function paintPBR(S, fn, normalStrength = 2) {
+  const H = new Float32Array(S * S), R = new Float32Array(S * S);
+  const c = paint(S, S, (u, v, x, y, out) => {
+    out[4] = 0.87;
+    H[y * S + x] = fn(u, v, x, y, out);
+    R[y * S + x] = out[4];
+  });
+  return { c, n: normalFromHeight(H, S, normalStrength), r: greyMap(R, S) };
+}
+function greyMap(A, S) {
+  return paint(S, S, (u, v, x, y, out) => { out[0] = out[1] = out[2] = clamp(A[y * S + x]) * 255; });
+}
+// height = brightness of an already painted canvas (for brush-stroke textures)
+function heightOf(canvas) {
+  const S = canvas.width, d = canvas.getContext('2d').getImageData(0, 0, S, S).data, H = new Float32Array(S * S);
+  for (let i = 0; i < S * S; i++) H[i] = (d[i * 4] * 0.3 + d[i * 4 + 1] * 0.59 + d[i * 4 + 2] * 0.11) / 255;
+  return H;
+}
+// Tileable mask of fine scratches (0..1 per pixel): thin curved strokes, stamped on the
+// CPU (drawing them on a canvas and reading it back stalls on software-rendered canvases).
+function scratchMask(S, seed, count, { len = [0.01, 0.08], width = [0.4, 1.1], alpha = [0.25, 0.9], dir = null, spread = 0.3 } = {}) {
+  const m = new Float32Array(S * S), r = mulberry32(seed);
+  for (let i = 0; i < count; i++) {
+    const x = r() * S, y = r() * S, L = (len[0] + r() * (len[1] - len[0])) * S;
+    const a = dir === null ? r() * Math.PI * 2 : dir + (r() - 0.5) * spread;
+    const ex = x + Math.cos(a) * L, ey = y + Math.sin(a) * L, bend = (r() - 0.5) * 0.3 * L;
+    const mx = (x + ex) / 2 - Math.sin(a) * bend, my = (y + ey) / 2 + Math.cos(a) * bend;
+    const al = alpha[0] + r() * (alpha[1] - alpha[0]), rad = (width[0] + r() * (width[1] - width[0])) / 2, R = Math.ceil(rad + 1);
+    const steps = Math.ceil(L * 1.5) + 1;
+    for (let k = 0; k <= steps; k++) {
+      // point on the quadratic curve, then a soft round brush around it
+      const t = k / steps, it = 1 - t;
+      const px = it * it * x + 2 * it * t * mx + t * t * ex, py = it * it * y + 2 * it * t * my + t * t * ey;
+      const fx = Math.floor(px), fy = Math.floor(py);
+      for (let dy = -R; dy <= R; dy++) for (let dx = -R; dx <= R; dx++) {
+        const X = fx + dx, Y = fy + dy, ox = X + 0.5 - px, oy = Y + 0.5 - py;
+        const cov = rad + 0.5 - Math.sqrt(ox * ox + oy * oy);
+        if (cov <= 0) continue;
+        const v = al * Math.min(1, cov), idx = (((Y % S) + S) % S) * S + (((X % S) + S) % S);
+        if (v > m[idx]) m[idx] = v;
+      }
+    }
+  }
+  return m;
+}
 
 // ------------------------------------------------------------------ material textures
 function genSnow() {
@@ -120,19 +173,31 @@ function genSnow() {
   return { snow: c, snow_n: normalFromHeight(H, S, 3) };
 }
 
+// Pond ice: dark clear depths with trapped bubbles, white pressure cracks that
+// shatter into a web only here and there, and frost and skate scuffs that dull it.
 function genIce() {
-  const S = 512, a = fbm(21, 3, 3, 5), w1 = worley(22, 6), w2 = worley(23, 16);
-  const { c, H } = paintH(S, (u, v, x, y, out) => {
-    const n = a(u, v);
-    let e1 = w1(u, v); const c1 = e1.f2 - e1.f1;
+  const S = 512, a = fbm(21, 3, 3, 5), w1 = worley(22, 6), w2 = worley(23, 16), fr = fbm(24, 5, 5, 5), fine = fbm(25, 64, 64, 2), r = mulberry32(26);
+  const web = fbm(28, 3, 3, 4);
+  const scuff = scratchMask(S, 27, 220, { len: [0.03, 0.18], width: [0.6, 2.2], alpha: [0.08, 0.35] });
+  const long = scratchMask(S, 29, 26, { len: [0.2, 0.45], width: [0.5, 1.3], alpha: [0.45, 0.9] });
+  const { c, n, r: rough } = paintPBR(S, (u, v, x, y, out) => {
+    const k = a(u, v);
+    const e1 = w1(u, v); const c1 = e1.f2 - e1.f1;
     const e2 = w2(u, v); const c2 = e2.f2 - e2.f1;
-    const crack = Math.max(1 - smooth(0.0, 0.05, c1), (1 - smooth(0.0, 0.04, c2)) * 0.45);
-    let col = mixc([40, 95, 150], [150, 205, 240], smooth(0.25, 0.8, n));
-    col = mixc(col, [235, 248, 255], crack * 0.85);
+    const wm = web(u, v), shatter = smooth(0.5, 0.62, wm);
+    const crack = Math.max((1 - smooth(0.0, 0.035, c1)) * shatter, (1 - smooth(0.0, 0.025, c2)) * 0.4 * smooth(0.58, 0.7, wm), long[y * S + x]);
+    const halo = (1 - smooth(0.0, 0.12, c1)) * 0.25 * shatter;
+    const frost = smooth(0.55, 0.8, fr(u, v)) * 0.7, s = scuff[y * S + x], fn = fine(u, v);
+    let col = mixc([22, 60, 105], [120, 180, 225], smooth(0.2, 0.85, k));
+    col = mixc(col, [180, 220, 245], halo);
+    if (r() < 0.0018) col = mixc(col, [230, 245, 255], 0.7); // trapped bubbles
+    col = mixc(col, [215, 232, 248], Math.max(frost, s * 0.6));
+    col = mixc(col, [240, 250, 255], crack * 0.9);
     put(out, col);
-    return n * 0.2 - crack * 0.6;
-  });
-  return { ice: c, ice_n: normalFromHeight(H, S, 2) };
+    out[4] = 0.35 + frost * 0.9 + s * 0.8 + crack * 0.7 + fn * 0.1;
+    return k * 0.15 - crack * 0.6 + frost * 0.08 + fn * 0.04;
+  }, 2);
+  return { ice: c, ice_n: n, ice_r: rough };
 }
 
 function genBrick() {
@@ -257,7 +322,7 @@ function genBark() {
 }
 
 function genPine() {
-  const S = 512, c = cnv(S), ctx = c.getContext('2d'), r = mulberry32(91);
+  const S = 512, c = cnv(S), ctx = c.getContext('2d', { willReadFrequently: true }), r = mulberry32(91);
   ctx.fillStyle = '#123a24'; ctx.fillRect(0, 0, S, S);
   const greens = ['#1b5232', '#22663c', '#2c7a47', '#185030', '#3a8a52', '#0f3b22'];
   ctx.lineCap = 'round';
@@ -277,18 +342,28 @@ function genPine() {
     ctx.fillStyle = `rgba(240,246,255,${0.4 + r() * 0.5})`;
     ctx.beginPath(); ctx.arc(x, y, 1 + r() * 2.5, 0, Math.PI * 2); ctx.fill();
   }
-  return { pine: c };
+  // needles stand out from the shadowed boughs behind them; snow is rougher than wax
+  const H = heightOf(c);
+  return { pine: c, pine_n: normalFromHeight(H, S, 5), pine_r: greyMap(H.map((h) => 0.8 + h * 0.25), S) };
 }
 
+// Hard candy: soft-edged stripes pulled into slight ridges, a glassy surface and a
+// dusting of sugar that dulls it here and there.
 function genCandy() {
-  const S = 256, n = fbm(101, 8, 8, 3);
-  const c = paint(S, S, (u, v, x, y, out) => {
-    const t = frac((u + v) * 3);
-    const red = smooth(0.0, 0.015, t) * (1 - smooth(0.33, 0.345, t)) + smooth(0.52, 0.535, t) * (1 - smooth(0.6, 0.615, t));
-    const col = mixc([250, 248, 244], [205, 18, 34], red);
-    put(out, col, 0.95 + n(u, v) * 0.08);
-  });
-  return { candy: c };
+  const S = 512, n = fbm(101, 8, 8, 3), fine = fbm(102, 48, 48, 2), dust = fbm(103, 6, 6, 4), r = mulberry32(104);
+  const { c, n: nor, r: rough } = paintPBR(S, (u, v, x, y, out) => {
+    const nn = n(u, v), fn = fine(u, v), t = frac((u + v) * 3 + (nn - 0.5) * 0.02);
+    const red = smooth(0.0, 0.03, t) * (1 - smooth(0.31, 0.35, t)) + smooth(0.5, 0.53, t) * (1 - smooth(0.59, 0.62, t));
+    const pull = Math.sin(t * Math.PI * 2 * 6) * 0.5 + 0.5;
+    let col = mixc([248, 244, 236], [196, 14, 30], red);
+    col = col.map((k) => k * (0.94 + nn * 0.08 + pull * 0.03));
+    const sugar = smooth(0.6, 0.85, dust(u, v)) * 0.6 + (r() < 0.004 ? 0.5 : 0);
+    col = mixc(col, [255, 252, 248], sugar * 0.25);
+    put(out, col);
+    out[4] = 0.55 + sugar * 0.9 + fn * 0.15;
+    return pull * 0.12 + red * 0.08 + fn * 0.05;
+  }, 2);
+  return { candy: c, candy_n: nor, candy_r: rough };
 }
 
 // Wrapping papers: each box face gets the full image, so the ribbon cross lands on every face.
@@ -354,7 +429,8 @@ function genGingerbread() {
     put(out, col);
     return h;
   });
-  return { ginger: c, ginger_n: normalFromHeight(H, S, 3) };
+  // baked crumb is dull; the raised, caramelised bumps catch a little more light
+  return { ginger: c, ginger_n: normalFromHeight(H, S, 3), ginger_r: greyMap(H.map((h) => 1.0 - h * 0.25), S) };
 }
 
 function genRoof() {
@@ -396,26 +472,41 @@ function genWindow() {
   return { window: c };
 }
 
+// Knitted wool: rows of V-shaped stitches, each leg a twisted ply of yarn, in the
+// festive red / white / green bands of a Christmas jumper.
 function genKnit() {
-  const S = 256, n = fbm(131, 16, 16, 3);
-  const c = paint(S, S, (u, v, x, y, out) => {
-    const cx = 16, cy = 16;
-    const lu = frac(u * cx), lv = frac(v * cy * 1.0), row = Math.floor(v * cy);
-    const vshape = Math.abs(lu - 0.5) * 2;
-    const stitch = 1 - Math.abs(frac(lv + vshape * 0.5) - 0.5) * 2;
-    const band = row % 8;
+  const S = 512, C = 16, R = 16, fuzz = fbm(131, 96, 96, 2), n = fbm(132, 8, 8, 3);
+  const TH = 0.42, cs = Math.cos(TH), sn = Math.sin(TH);
+  const { c, n: nor, r: rough } = paintPBR(S, (u, v, x, y, out) => {
+    const cx = u * C, cy = v * R, colI = Math.floor(cx), lu = cx - colI, row = Math.floor(cy), lv = cy - row;
+    let best = 0, bestRow = row, twist = 0;
+    for (let k = -1; k <= 1; k++) {
+      const dy = lv - 0.5 - k;
+      for (let s = -1; s <= 1; s += 2) {
+        const dx = lu - (0.5 + s * 0.2);
+        const along = -dx * s * sn + dy * cs, across = dx * cs + dy * s * sn;
+        const d = (across / 0.21) ** 2 + (along / 0.6) ** 2;
+        if (d >= 1) continue;
+        const h = Math.sqrt(1 - d);
+        if (h > best) { best = h; bestRow = row + k; twist = 0.5 + 0.5 * Math.sin((along * 9 + across * 5) * Math.PI * 2); }
+      }
+    }
+    const band = ((bestRow % 8) + 8) % 8;
     let col = [190, 24, 36];
     if (band === 3 || band === 4) col = [245, 245, 240];
     if (band === 0) col = [26, 110, 56];
     // tiny snowflake dots in the white band
-    if ((band === 3 || band === 4) && (Math.floor(u * cx) + row) % 4 === 0) col = [26, 110, 56];
-    put(out, col, 0.65 + stitch * 0.35 + (n(u, v) - 0.5) * 0.1);
-  });
-  return { knit: c };
+    if ((band === 3 || band === 4) && (colI + bestRow) % 4 === 0) col = [26, 110, 56];
+    const f = fuzz(u, v);
+    put(out, col, (0.35 + best * 0.55 + twist * best * 0.12) * (0.92 + f * 0.12 + (n(u, v) - 0.5) * 0.08));
+    out[4] = 0.92 + (1 - best) * 0.08 + (f - 0.5) * 0.1;
+    return best * (0.85 + twist * 0.15) + f * 0.08;
+  }, 4);
+  return { knit: c, knit_n: nor, knit_r: rough };
 }
 
 function genFur() {
-  const S = 256, c = cnv(S), ctx = c.getContext('2d'), r = mulberry32(141);
+  const S = 256, c = cnv(S), ctx = c.getContext('2d', { willReadFrequently: true }), r = mulberry32(141);
   ctx.fillStyle = '#b8bcc4'; ctx.fillRect(0, 0, S, S);
   ctx.lineCap = 'round';
   for (let i = 0; i < 5000; i++) {
@@ -426,34 +517,115 @@ function genFur() {
       ctx.quadraticCurveTo(x + ox + 3, y + oy + len / 2, x + ox + Math.cos(a) * len, y + oy + Math.sin(a) * len); ctx.stroke();
     }
   }
-  return { fur: c };
+  // brighter tufts sit on top; hair is fully matte apart from a faint sheen on the tips
+  const H = heightOf(c);
+  return { fur: c, fur_n: normalFromHeight(H, S, 4), fur_r: greyMap(H.map((h) => 1.05 - h * 0.2), S) };
 }
 
+// Brushed steel: fine streaks in one direction, faint blotches from handling and a
+// scatter of bright scratches that catch the light.
 function genMetal() {
-  const S = 256, a = fbm(151, 2, 64, 3), b = fbm(152, 8, 8, 3);
-  const c = paint(S, S, (u, v, x, y, out) => {
-    const k = 0.75 + a(u, v) * 0.3 + b(u, v) * 0.1;
-    put(out, [110 * k, 114 * k, 122 * k]);
-  });
-  return { metal: c };
+  const S = 512, brush = fbm(151, 2, 256, 2), blot = fbm(152, 4, 4, 4), fine = fbm(153, 8, 512, 1);
+  const scr = scratchMask(S, 154, 170, { len: [0.01, 0.07], width: [0.4, 1.0], alpha: [0.2, 0.7] });
+  const { c, n, r } = paintPBR(S, (u, v, x, y, out) => {
+    const br = brush(u, v), f = fine(u, v), b = blot(u, v), s = scr[y * S + x];
+    let col = [148, 152, 160].map((k) => k * (0.86 + br * 0.12 + f * 0.05 + (b - 0.5) * 0.14));
+    col = mixc(col, [205, 208, 215], s * 0.6);
+    put(out, col);
+    out[4] = 0.87 + (br - 0.5) * 0.14 + (b - 0.5) * 0.25 - s * 0.25;
+    return br * 0.1 + f * 0.08 - s * 0.4;
+  }, 2);
+  return { metal: c, metal_n: n, metal_r: r };
 }
 
+// Polished brass and gold leaf: slightly hammered, tarnished where fingers go,
+// with hairline polishing scratches.
 function genGold() {
-  const S = 256, a = fbm(161, 6, 6, 4);
-  const c = paint(S, S, (u, v, x, y, out) => {
-    const k = 0.8 + a(u, v) * 0.4;
-    put(out, [240 * k, 186 * k, 70 * k]);
-  });
-  return { gold: c };
+  const S = 512, a = fbm(161, 6, 6, 4), smudge = fbm(162, 8, 8, 4), fine = fbm(163, 48, 48, 3);
+  const scr = scratchMask(S, 164, 140, { len: [0.02, 0.1], width: [0.3, 0.8], alpha: [0.2, 0.6] });
+  const { c, n, r } = paintPBR(S, (u, v, x, y, out) => {
+    const t = smooth(0.55, 0.8, smudge(u, v)) * 0.6, s = scr[y * S + x], f = fine(u, v), aa = a(u, v);
+    let col = [240, 186, 70].map((k) => k * (0.88 + aa * 0.18));
+    col = mixc(col, [160, 110, 50], t * 0.4);
+    col = mixc(col, [255, 226, 150], s * 0.3);
+    put(out, col);
+    out[4] = 0.72 + t * 0.45 + (f - 0.5) * 0.12 + s * 0.3;
+    return aa * 0.15 + f * 0.15 - s * 0.4;
+  }, 2);
+  return { gold: c, gold_n: n, gold_r: r };
 }
 
 function genFelt() {
-  const S = 256, a = fbm(171, 32, 32, 3), b = fbm(172, 6, 6, 3);
-  const c = paint(S, S, (u, v, x, y, out) => {
-    const k = 0.82 + a(u, v) * 0.18 + b(u, v) * 0.08;
-    put(out, [255 * k, 255 * k, 255 * k].map((q) => Math.min(255, q)));
-  });
-  return { felt: c };
+  const S = 512, a = fbm(171, 64, 64, 3), b = fbm(172, 6, 6, 3);
+  const fibers = scratchMask(S, 174, 2600, { len: [0.006, 0.025], width: [0.4, 0.9], alpha: [0.15, 0.5] });
+  const { c, n, r } = paintPBR(S, (u, v, x, y, out) => {
+    const f = fibers[y * S + x], aa = a(u, v), k = Math.min(1, 0.84 + aa * 0.12 + b(u, v) * 0.06 + f * 0.06);
+    out[0] = out[1] = out[2] = 255 * k;
+    out[4] = 0.97 + (aa - 0.5) * 0.1;
+    return aa * 0.5 + f * 0.5;
+  }, 2.5);
+  return { felt: c, felt_n: n, felt_r: r };
+}
+
+// ------------------------------------------------------------------ weapon finishes
+// Parkerized gun steel: dark, faintly mottled and sand-blasted, polished bright
+// where it has been handled and nicked by fine scratches.
+function genGunmetal() {
+  const S = 512, mott = fbm(281, 6, 6, 5), grain = fbm(282, 128, 128, 2), wear = fbm(283, 16, 16, 4);
+  const scr = scratchMask(S, 284, 150, { len: [0.008, 0.06], width: [0.4, 0.9], alpha: [0.15, 0.6] });
+  const { c, n, r } = paintPBR(S, (u, v, x, y, out) => {
+    const m = mott(u, v), g = grain(u, v), s = scr[y * S + x], w = smooth(0.6, 0.85, wear(u, v)) * 0.5;
+    let col = mixc([66, 69, 75], [80, 83, 90], m).map((k) => k * (0.94 + g * 0.12));
+    col = mixc(col, [112, 115, 122], w * 0.4);
+    col = mixc(col, [150, 152, 158], s * 0.6);
+    put(out, col);
+    out[4] = 0.9 + (m - 0.5) * 0.12 + (g - 0.5) * 0.1 - w * 0.3 - s * 0.2;
+    return g * 0.35 + m * 0.1 - s * 0.45;
+  }, 2);
+  return { gunmetal: c, gunmetal_n: n, gunmetal_r: r };
+}
+
+// Stippled grip polymer, pale so a material colour can tint it (black, red…).
+function genPolymer() {
+  const S = 512, w = worley(291, 40), m = fbm(292, 4, 4, 4), g = fbm(293, 128, 128, 2);
+  const scr = scratchMask(S, 294, 90, { len: [0.01, 0.05], width: [0.5, 1.2], alpha: [0.1, 0.4] });
+  const { c, n, r } = paintPBR(S, (u, v, x, y, out) => {
+    const e = w(u, v), bump = (1 - smooth(0.05, 0.5, e.f1)) * (0.7 + e.id * 0.3), s = scr[y * S + x], mm = m(u, v);
+    put(out, [205, 205, 208], 0.9 + bump * 0.08 + (mm - 0.5) * 0.08 + s * 0.12);
+    out[4] = 0.95 - bump * 0.12 + (mm - 0.5) * 0.1 - s * 0.2;
+    return bump * 0.7 + g(u, v) * 0.1 - s * 0.2;
+  }, 2.5);
+  return { polymer: c, polymer_n: n, polymer_r: r };
+}
+
+// Baked enamel over steel, pale so a material colour sets the paint: a little
+// orange peel, scuffs that dull it and chips down to dark metal.
+function genPaint() {
+  const S = 512, peel = fbm(301, 64, 64, 2), chipN = fbm(302, 24, 24, 4), m = fbm(303, 4, 4, 4);
+  const scuff = scratchMask(S, 304, 180, { len: [0.01, 0.07], width: [0.4, 1.2], alpha: [0.15, 0.6] });
+  const { c, n, r } = paintPBR(S, (u, v, x, y, out) => {
+    const cn = chipN(u, v), ch = smooth(0.79, 0.8, cn), rim = smooth(0.765, 0.79, cn) - ch, s = scuff[y * S + x], p = peel(u, v);
+    const mm = m(u, v);
+    let col = [232, 232, 232].map((k) => k * (0.95 + (mm - 0.5) * 0.08));
+    col = mixc(col, [250, 250, 250], s * 0.25);
+    col = mixc(col, [70, 72, 76], ch);
+    put(out, col);
+    out[4] = 0.7 + p * 0.15 + (mm - 0.5) * 0.1 + s * 0.5 + ch * 0.3;
+    return p * 0.12 - ch * 0.5 + rim * 0.1 - s * 0.15;
+  }, 2);
+  return { paint: c, paint_n: n, paint_r: r };
+}
+
+// stand-in for the walnut photo if it fails to load: oiled dark wood, grain along u
+function genWalnut() {
+  const S = 512, grain = fbm(311, 2, 24, 4), n = fbm(312, 8, 8, 3);
+  const { c, n: nor, r } = paintPBR(S, (u, v, x, y, out) => {
+    const g = grain(u, v);
+    put(out, grainColor(g, [120, 62, 34]).map((k) => k * (0.9 + n(u, v) * 0.2)));
+    out[4] = 0.6 + g * 0.2;
+    return g;
+  }, 2);
+  return { walnut: c, walnut_n: nor, walnut_r: r };
 }
 
 // ------------------------------------------------------------------ sky + sprites
@@ -617,6 +789,8 @@ function genBarrier() {
 // shows at its real-world size (world UVs repeat every few metres)
 const PHOTOS = {
   snow: 2, cobble: 1.75, brick: 2.4, stone: 1.9, planks: 2.4, bark: 1.4, roof: 0.75, crate: 1,
+  // gun furniture (weapons project their own UVs) and loose boulders
+  walnut: 1, rock: 1.5,
 };
 
 async function loadPhotos(maxAniso, onProgress) {
@@ -657,9 +831,12 @@ const JOBS = [
   ['Cutting felt', genFelt], ['Painting the aurora', genSky], ['Hanging the moon', genMoon], ['Making sparkles', genAtlas],
   ['Making sparkles', genGlow], ['Making sparkles', genRing], ['Making sparkles', genSplat], ['Making sparkles', genScorch],
   ['Making sparkles', genMuzzle], ['Making sparkles', genFlake], ['Piling snowdrifts', genBarrier],
+  ['Bluing gun steel', genGunmetal], ['Stippling grips', genPolymer], ['Enamelling', genPaint], ['Oiling walnut', genWalnut, 'walnut'],
+  ['Splitting boulders', () => { const s = genStone(); return { rock: s.stone, rock_n: s.stone_n }; }, 'rock'],
 ];
 
-const NON_COLOR = (name) => name.endsWith('_n');
+// normal and roughness maps hold data, not colours
+const NON_COLOR = (name) => name.endsWith('_n') || name.endsWith('_r');
 
 export async function generateTextures(maxAniso = 8, onProgress) {
   await loadPhotos(maxAniso, onProgress);

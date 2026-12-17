@@ -581,7 +581,7 @@ export function buildWorld(scene, quality = 2) {
   // ---------------------------------------------------------------- frozen pond (slippery!)
   const pond = { x: -24, z: -1, r: 6.2 };
   W.pond = pond;
-  const ice = mesh(scaleUV(new THREE.CircleGeometry(pond.r, 48), 2.5), mat('ice', { roughness: 0.08, metalness: 0.15, polygonOffset: true, polygonOffsetFactor: -2 }), { cast: false });
+  const ice = mesh(scaleUV(new THREE.CircleGeometry(pond.r, 48), 2.5), mat('ice', { roughness: 0.25, metalness: 0.15, polygonOffset: true, polygonOffsetFactor: -2 }), { cast: false });
   ice.rotation.x = -Math.PI / 2; ice.position.set(pond.x, 0.015, pond.z);
   scene.add(ice);
   const rim = mesh(new THREE.TorusGeometry(pond.r + 0.1, 0.35, 8, 48), snowMat);
@@ -589,7 +589,7 @@ export function buildWorld(scene, quality = 2) {
   scene.add(rim);
   for (let i = 0; i < 8; i++) {
     const a = rnd() * Math.PI * 2, rr = pond.r + 0.6 + rnd() * 0.6;
-    const rock = mesh(new THREE.DodecahedronGeometry(0.35 + rnd() * 0.35, 0), mat('stone', { flatShading: true }));
+    const rock = mesh(new THREE.DodecahedronGeometry(0.35 + rnd() * 0.35, 0), mat('rock', { color: 0xc8ccd4, flatShading: true }));
     rock.position.set(pond.x + Math.cos(a) * rr, 0.1, pond.z + Math.sin(a) * rr);
     rock.rotation.set(rnd() * 3, rnd() * 3, rnd() * 3);
     scene.add(rock);

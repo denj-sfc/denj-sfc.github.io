@@ -3,16 +3,23 @@ import { TX } from './textures.js';
 
 const cache = new Map();
 
-// Shared textured standard material. name = texture name (normal map picked up automatically).
+// options that need MeshPhysicalMaterial (lacquer, fabric sheen…)
+const PHYSICAL = ['clearcoat', 'sheen', 'transmission', 'iridescence'];
+
+// Shared textured material. name = texture name; its normal and roughness maps are
+// picked up automatically. opts.normalScale may be a single number.
 export function mat(name, opts = {}) {
   const key = name + JSON.stringify(opts);
   if (cache.has(key)) return cache.get(key);
   const p = { roughness: 0.85, metalness: 0, ...opts };
+  const ns = typeof p.normalScale === 'number' ? p.normalScale : 1;
+  delete p.normalScale;
   if (name && TX[name]) p.map = TX[name];
-  if (name && TX[name + '_n']) { p.normalMap = TX[name + '_n']; p.normalScale = new THREE.Vector2(1, 1); }
-  // photo materials carry a roughness map; the material's roughness then scales it
+  if (name && TX[name + '_n']) { p.normalMap = TX[name + '_n']; p.normalScale = new THREE.Vector2(ns, ns); }
+  // roughness maps average ~0.87, so the material's roughness, nudged up, sets the overall level
   if (name && TX[name + '_r']) { p.roughnessMap = TX[name + '_r']; p.roughness = Math.min(1, p.roughness * 1.15); }
-  const m = new THREE.MeshStandardMaterial(p);
+  const m = PHYSICAL.some((k) => k in p) ? new THREE.MeshPhysicalMaterial(p) : new THREE.MeshStandardMaterial(p);
+  m.userData.tex = name;
   cache.set(key, m);
   return m;
 }
@@ -45,6 +52,34 @@ export function scaleUV(g, su, sv = su) {
   for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * su, uv.getY(i) * sv);
   return g;
 }
+// Box-projects UVs in metres, so a texture keeps its real size on every face of a small
+// part instead of being stretched once over each face. One texture tile covers `size`
+// metres (after the texture's own repeat), and its u axis (the grain of wood) runs
+// along the part's longest side. Works per triangle, so the geometry is un-indexed.
+export function projectUV(geo, size) {
+  const g = geo.index ? geo.toNonIndexed() : geo;
+  g.computeBoundingBox();
+  const bb = g.boundingBox, ext = [bb.max.x - bb.min.x, bb.max.y - bb.min.y, bb.max.z - bb.min.z];
+  const long = ext.indexOf(Math.max(...ext));
+  const pos = g.attributes.position, uv = new Float32Array(pos.count * 2);
+  const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), n = new THREE.Vector3();
+  for (let t = 0; t < pos.count; t += 3) {
+    a.fromBufferAttribute(pos, t); b.fromBufferAttribute(pos, t + 1); c.fromBufferAttribute(pos, t + 2);
+    n.subVectors(c, b).cross(a.sub(b));
+    const an = [Math.abs(n.x), Math.abs(n.y), Math.abs(n.z)];
+    const facing = an.indexOf(Math.max(...an));
+    const rest = [0, 1, 2].filter((k) => k !== facing);
+    const uAx = rest.includes(long) ? long : rest[0], vAx = rest.find((k) => k !== uAx);
+    for (let k = 0; k < 3; k++) {
+      const i = t + k;
+      uv[i * 2] = pos.getComponent(i, uAx) / size;
+      uv[i * 2 + 1] = pos.getComponent(i, vAx) / size;
+    }
+  }
+  g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  return g;
+}
+
 export function mesh(geo, material, { cast = true, recv = true } = {}) {
   const m = new THREE.Mesh(geo, material);
   m.castShadow = cast; m.receiveShadow = recv;

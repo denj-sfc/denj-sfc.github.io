@@ -182,7 +182,7 @@ function modelNutcracker() {
   }
   // musket held across the chest, pointing forward
   const gun = pivot(body, 0.15, 1.45, 0.35); parts.gun = gun;
-  M(gun, box(0.08, 0.1, 0.5), mat('planks', { color: 0x8a5a30 }), 0, 0, -0.1);
+  M(gun, box(0.08, 0.1, 0.5), mat('walnut'), 0, 0, -0.1);
   const barrel = M(gun, cyl(0.03, 0.03, 0.9, 8), mat('metal', { metalness: 0.8, roughness: 0.3 }), 0, 0.04, 0.55);
   barrel.rotation.x = Math.PI / 2;
   parts.muzzle = pivot(gun, 0, 0.04, 1.0);
