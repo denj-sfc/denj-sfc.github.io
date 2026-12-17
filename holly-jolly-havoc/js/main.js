@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { generateTextures } from './textures.js';
 import { Game } from './game.js';
+import { Enemy, TYPE_KEYS } from './enemies.js';
 import { Input } from './input.js';
 import { audio } from './audio.js';
 import { setupMultiplayer } from './lobby.js';
@@ -14,10 +15,12 @@ const $ = (id) => document.getElementById(id);
 for (const el of document.querySelectorAll('[data-ver]')) { el.textContent = VERSION_LABEL; el.title = `Updated ${DATE}`; }
 
 // ------------------------------------------------------------------ settings
-const DEFAULTS = { sens: 1, fov: 80, vol: 0.8, music: 0.5, sfx: 0.9, quality: 2, invertY: false, showFps: false, difficulty: 'naughty' };
+const DEFAULTS = { sens: 1, fov: 80, vol: 0.8, music: 0.5, sfx: 0.9, quality: 2, autoRes: true, invertY: false, showFps: false, difficulty: 'naughty' };
 let settings = { ...DEFAULTS };
 try { Object.assign(settings, JSON.parse(localStorage.getItem('hjh-settings') || '{}')); } catch { /* ignore */ }
-if (localStorage.getItem('hjh-settings') === null && (matchMedia('(pointer: coarse)').matches || (navigator.hardwareConcurrency || 8) <= 4)) settings.quality = 1;
+// first visit: High everywhere auto resolution can keep it smooth; Medium on phones
+// and tablets, and on machines with only a couple of cores
+if (localStorage.getItem('hjh-settings') === null && (matchMedia('(pointer: coarse)').matches || (navigator.hardwareConcurrency || 8) <= 2)) settings.quality = 1;
 const saveSettings = () => { try { localStorage.setItem('hjh-settings', JSON.stringify(settings)); } catch { /* ignore */ } };
 
 // ------------------------------------------------------------------ renderer
@@ -48,10 +51,29 @@ game.input = input;
 game.cheats = new Cheats(game, input);
 window.HJH = { game, THREE };
 
-// warm up shaders so the first frame of play doesn't hitch
+// warm up shaders so the first frame of play doesn't hitch: every enemy type and
+// every gun too, not only what's on screen now (compiled in parallel where the
+// browser can)
 game.update(0.016);
-renderer.compile(game.scene, game.camera);
-renderer.compile(game.vmScene, game.vmCamera);
+$('load-text').textContent = 'Preparing shaders…';
+{
+  const far = new THREE.Vector3(0, 0, 5000);
+  const dummies = TYPE_KEYS.map((k) => new Enemy(game, k, far, { puppet: true }));
+  const shown = Object.values(game.arsenal.models).map((m) => m.g).filter((g) => !g.visible);
+  for (const g of shown) g.visible = true;
+  // High and Ultra draw into the post-processing target, and shaders built for
+  // a target differ from ones for the screen (no tone mapping), so compile for that
+  if (settings.quality >= 2) renderer.setRenderTarget(game.composer.renderTarget1);
+  try {
+    await renderer.compileAsync(game.scene, game.camera);
+    await renderer.compileAsync(game.vmScene, game.vmCamera);
+  } catch { /* older browsers: compiled on first use instead */ }
+  renderer.setRenderTarget(null);
+  // and the shadow map's depth shaders, by drawing one frame now
+  game.render();
+  for (const g of shown) g.visible = false;
+  for (const e of dummies) e.dispose();
+}
 $('load-fill').style.width = '100%';
 
 // ------------------------------------------------------------------ screens
@@ -189,6 +211,7 @@ function syncSettingsUI() {
   $('s-quality').value = settings.quality;
   $('s-invert').checked = settings.invertY;
   $('s-fps').checked = settings.showFps;
+  $('s-autores').checked = settings.autoRes !== false;
 }
 for (const [k, [inp, lab, fmt]] of Object.entries(S)) {
   $(inp).addEventListener('input', () => {
@@ -202,15 +225,17 @@ for (const [k, [inp, lab, fmt]] of Object.entries(S)) {
 $('s-quality').addEventListener('change', () => { settings.quality = +$('s-quality').value; game.applyQuality(); saveSettings(); });
 $('s-invert').addEventListener('change', () => { settings.invertY = $('s-invert').checked; saveSettings(); });
 $('s-fps').addEventListener('change', () => { settings.showFps = $('s-fps').checked; saveSettings(); });
+$('s-autores').addEventListener('change', () => { settings.autoRes = $('s-autores').checked; game.applyQuality(); saveSettings(); });
 
 addEventListener('resize', () => game.resize());
 
 // ------------------------------------------------------------------ loop
 const clock = new THREE.Clock();
 renderer.setAnimationLoop(() => {
-  const dt = Math.min(clock.getDelta(), 0.05);
+  const raw = clock.getDelta(), dt = Math.min(raw, 0.05);
   game.update(dt);
   game.render();
+  if (!document.hidden) game.autoRes.frame(raw);
 });
 // Browsers stop animation frames in hidden tabs. Online, the host's tab runs the
 // game for everyone, so keep simulating (without drawing) from a worker timer,

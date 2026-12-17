@@ -2,6 +2,7 @@
 // an animated aurora and (on Ultra) ambient occlusion.
 import * as THREE from 'three';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
+import { Pass, FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import { TX } from './textures.js';
 
 // ------------------------------------------------------------------ environment light
@@ -75,6 +76,50 @@ export const GradeShader = {
       gl_FragColor = vec4(clamp(c, 0.0, 1.0), 1.0);
     }`,
 };
+
+// The last pass: tone mapping and sRGB output (what OutputPass did) and the colour
+// grade above, in one full-screen draw instead of two.
+export class GradeOutputPass extends Pass {
+  constructor() {
+    super();
+    this.uniforms = THREE.UniformsUtils.clone(GradeShader.uniforms);
+    this.uniforms.toneMappingExposure = { value: 1 };
+    // raw: three's own prefix would add these chunks a second time
+    const frag = 'precision highp float;\n' + GradeShader.fragmentShader
+      .replace('varying vec2 vUv;', `varying vec2 vUv;
+    #include <tonemapping_pars_fragment>
+    #include <colorspace_pars_fragment>`)
+      .replace('vec3 c = texture2D(tDiffuse, vUv).rgb;', `vec4 src = texture2D(tDiffuse, vUv);
+      #ifdef ACES_FILMIC_TONE_MAPPING
+        src.rgb = ACESFilmicToneMapping(src.rgb);
+      #endif
+      #ifdef SRGB_TRANSFER
+        src = sRGBTransferOETF(src);
+      #endif
+      vec3 c = src.rgb;`);
+    const vert = `precision highp float;
+    uniform mat4 modelViewMatrix, projectionMatrix;
+    attribute vec3 position; attribute vec2 uv;
+    varying vec2 vUv;
+    void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`;
+    this.material = new THREE.RawShaderMaterial({ uniforms: this.uniforms, vertexShader: vert, fragmentShader: frag, depthTest: false, depthWrite: false });
+    this.fsQuad = new FullScreenQuad(this.material);
+    this._tm = null;
+  }
+  render(renderer, writeBuffer, readBuffer) {
+    this.uniforms.tDiffuse.value = readBuffer.texture;
+    this.uniforms.toneMappingExposure.value = renderer.toneMappingExposure;
+    if (this._tm !== renderer.toneMapping) {
+      this._tm = renderer.toneMapping;
+      this.material.defines = { SRGB_TRANSFER: '' };
+      if (this._tm === THREE.ACESFilmicToneMapping) this.material.defines.ACES_FILMIC_TONE_MAPPING = '';
+      this.material.needsUpdate = true;
+    }
+    renderer.setRenderTarget(this.renderToScreen ? null : writeBuffer);
+    this.fsQuad.render(renderer);
+  }
+  dispose() { this.material.dispose(); this.fsQuad.dispose(); }
+}
 
 // ------------------------------------------------------------------ snow glitter
 // Patches a snow material so tiny facets catch the moon and lamps and twinkle as

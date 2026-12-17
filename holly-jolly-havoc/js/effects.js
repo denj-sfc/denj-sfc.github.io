@@ -217,7 +217,7 @@ export class Effects {
     this.lights = [];
     for (let i = 0; i < 3; i++) {
       const L = new THREE.PointLight(0xffaa55, 0, 18, 1.6);
-      scene.add(L);
+      game.world.lightPool.add(L, 'fx');
       this.lights.push({ L, life: 0, max: 1, peak: 0 });
     }
     // damage numbers

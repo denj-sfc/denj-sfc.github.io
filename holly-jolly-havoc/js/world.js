@@ -5,6 +5,8 @@ import * as THREE from 'three';
 import { TX, mulberry32 } from './textures.js';
 import { mat, glowMat, tiledBox, scaleUV, mesh, makePresent, roundedBox, projectUV } from './materials.js';
 import { flameMaterial, updateFlames } from './graphics.js';
+import { LightPool, POOL_SIZES } from './lightpool.js';
+import { shadowGroup, partsProxy, mergeParts, mergeChildren } from './merge.js';
 import { ZONES, ZONE_KEYS, DOORS, WINDOWS, X_LINES, Z_LINES, BOUNDS, remap, DOOR_W, DOOR_H, WIN_W, WIN_SILL, WIN_TOP, BOARDS, isVertical, zoneCenter } from './layout.js';
 
 const OUT_H = 2.8;                    // outdoor wall height
@@ -48,7 +50,8 @@ export function buildWorld(scene, quality = 2) {
   const rnd = mulberry32(1234);
   const bulbs = [];      // {x,y,z,c}
   const icicles = [];    // {x,y,z,s}
-  const lightBudget = quality >= 2 ? 3 : quality >= 1 ? 1 : 0; // outdoor lamp lights
+  // a few real lights follow the lamps and fires that matter to the view (see lightpool.js)
+  W.lightPool = new LightPool(scene, POOL_SIZES[Math.max(0, Math.min(3, quality))]);
 
   // Much of the village below is placed in the original map's coordinates; while RM is
   // on, everything added to the scene or registered as a collider is moved into the new,
@@ -184,8 +187,9 @@ export function buildWorld(scene, quality = 2) {
   };
   const pointLight = (x, y, z, color, intensity, range, { flicker = 0, power = false } = {}) => {
     const L = new THREE.PointLight(color, intensity, range, 1.6);
+    if (RM) ({ x, z } = remap(x, z));
     L.position.set(x, y, z);
-    scene.add(L);
+    W.lightPool.add(L);
     W.lights.push({ L, base: intensity, flicker, power, seed: rnd() * 10 });
     return L;
   };
@@ -735,8 +739,8 @@ export function buildWorld(scene, quality = 2) {
     }
   }
   const treeLight = new THREE.PointLight(0xffb060, 60, 30, 1.6);
-  treeLight.position.set(0, 7.5, 0);
-  scene.add(treeLight);
+  treeLight.position.set(TC.x, 7.5, TC.z);
+  W.lightPool.add(treeLight);
   W.treeLight = treeLight;
   for (let i = 0; i < 10; i++) {
     const a = (i / 10) * Math.PI * 2 + 0.2, r = 2.6;
@@ -995,7 +999,9 @@ export function buildWorld(scene, quality = 2) {
     addCyl(x, z, 0.16, 4);
     const lp = remap(x, z);
     W.lamps.push(new THREE.Vector3(lp.x, 3.95, lp.z));
-    if (i < lightBudget) pointLight(x, 3.7, z, 0xffc27a, 36, 17);
+    // the first three lamps light their surroundings (as on High before the light pool);
+    // more would shine through walls, as lamps cast no shadows
+    if (i < 3) pointLight(x, 3.7, z, 0xffc27a, 36, 17);
   });
   RM = false;
   const haloMat = new THREE.SpriteMaterial({ map: TX.glow, color: 0xffc070, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0.55 });
@@ -1091,6 +1097,42 @@ export function buildWorld(scene, quality = 2) {
       }
       B.mesh.instanceColor.needsUpdate = true;
     }
+  };
+  // shadow-only stand-ins for the window boards and the doors while they're at rest
+  // (one draw each in the shadow map instead of one per board and per piece of trim)
+  W.shadowGroup = shadowGroup();
+  sceneAdd(W.shadowGroup);
+  scene.updateMatrixWorld(true);
+  for (const w of W.windows) if (w) w.shadow = partsProxy(W.shadowGroup, w.planks);
+  // the boards still up are drawn as one mesh, trimmed by drawRange; a loose plank
+  // only shows while it flies off (MapState.setBoards)
+  for (const w of W.windows) {
+    if (!w) continue;
+    const { geometry, counts } = mergeParts(w.planks);
+    w.boardMesh = new THREE.Mesh(geometry, w.planks[0].material);
+    w.boardMesh.receiveShadow = true;
+    w.boardCounts = counts;
+    w.g.add(w.boardMesh);
+    for (const p of w.planks) { p.visible = false; p.userData.up = true; }
+  }
+  // door leaves and the presents in drifts move as units: merge inside each of them
+  for (const d of W.doors) mergeChildren(d.g, new Set([...d.parts, ...d.signs]));
+  for (const d of W.doors) {
+    const cast = [];
+    d.g.traverse((o) => { if (o.isMesh && o.castShadow && o.visible) cast.push(o); });
+    d.shadow = partsProxy(W.shadowGroup, cast);
+  }
+  // boards: the first `boards` planks are up (see MapState.setBoards)
+  const upTo = (counts, k) => { let n = 0; for (let i = 0; i < Math.min(k, counts.length); i++) n += counts[i]; return n; };
+  W.setWindowShadow = (w) => {
+    const s = w.shadow;
+    if (s) { const n = upTo(s.counts, w.boards); s.mesh.geometry.setDrawRange(0, n); s.mesh.visible = n > 0; }
+    if (w.boardMesh) { const n = upTo(w.boardCounts, w.boards); w.boardMesh.geometry.setDrawRange(0, n); w.boardMesh.visible = n > 0; }
+  };
+  // an opening door's pieces move, so they cast for themselves until it's closed again
+  W.setDoorShadow = (d, closed) => {
+    d.shadow.mesh.visible = closed;
+    for (const m of d.shadow.parts) m.castShadow = !closed;
   };
   delete scene.add; // back to the ordinary Object3D.add
   return W;

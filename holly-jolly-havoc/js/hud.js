@@ -208,7 +208,7 @@ export class Hud {
     // fps
     if (g.settings.showFps) {
       this.fpsAcc += dt; this.fpsN++; this.fpsT -= dt;
-      if (this.fpsT <= 0) { this.el.fps.textContent = `${Math.round(this.fpsN / this.fpsAcc)} fps · ${g.renderer.info.render.calls} draws`; this.fpsAcc = 0; this.fpsN = 0; this.fpsT = 0.5; }
+      if (this.fpsT <= 0) { const rs = g.autoRes?.scale ?? 1; this.el.fps.textContent = `${Math.round(this.fpsN / this.fpsAcc)} fps · ${g.renderer.info.render.calls} draws${rs < 1 ? ` · ${Math.round(rs * 100)}% res` : ''}`; this.fpsAcc = 0; this.fpsN = 0; this.fpsT = 0.5; }
     }
     this.set('fpsShow', !!g.settings.showFps, (v) => this.el.fps.classList.toggle('hidden', !v));
     this.updateOnline(dt);

@@ -3,11 +3,11 @@ import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
-import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
-import { buildEnvironment, GradeShader, addSnowGlitter, buildAurora, GameAOPass } from './graphics.js';
+import { buildEnvironment, GradeOutputPass, addSnowGlitter, buildAurora, GameAOPass } from './graphics.js';
 import { buildWorld } from './world.js';
-import { mergeWorld } from './merge.js';
+import { POOL_SIZES } from './lightpool.js';
+import { AutoRes } from './autores.js';
+import { mergeWorld, buildShadowProxy } from './merge.js';
 import { Nav } from './nav.js';
 import { Effects, Snowfall } from './effects.js';
 import { ZONES, BOUNDS } from './layout.js';
@@ -91,6 +91,9 @@ export class Game {
     this.quest = new Quest(this);
     this.chronicles = new Chronicles(this);
     this.mergeStats = mergeWorld(this.scene, (o) => o === this.camera);
+    this.shadowProxy = buildShadowProxy(this.world.shadowGroup, this.mergeStats.merged);
+    // the shadow map is drawn once a frame by render(), not by every pass that draws the scene
+    renderer.shadowMap.autoUpdate = false;
     // image-based lighting, glittering snow and a living aurora
     const envMap = buildEnvironment(renderer);
     this.scene.environment = envMap; this.scene.environmentIntensity = 0.6;
@@ -120,6 +123,7 @@ export class Game {
     this.shakeT = 0; this.shakeV = { x: 0, y: 0, z: 0 };
     this.powers = { sugar: 0, naughty: 0, cookies: 0 };
     this.difficulty = 'naughty';
+    this.autoRes = new AutoRes(this);
     this.setupComposer();
     this.applyQuality();
   }
@@ -135,11 +139,15 @@ export class Game {
     vp.clear = false; vp.clearDepth = true;
     this.vmPass = vp;
     this.bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.45, 0.45, 0.9);
+    // on high-DPI screens the glow is worked out from half as many pixels each way:
+    // it's a wide blur, so it looks the same and costs a quarter as much
+    const bloomSize = this.bloom.setSize.bind(this.bloom);
+    this.bloom.setSize = (w, h) => { const k = this.renderer.getPixelRatio() > 1.3 ? 0.5 : 1; bloomSize(Math.round(w * k), Math.round(h * k)); };
     this.composer.addPass(rp);
     this.composer.addPass(vp);
     this.composer.addPass(this.bloom);
-    this.composer.addPass(new OutputPass());
-    this.grade = new ShaderPass(GradeShader);
+    // tone mapping, sRGB and the colour grade in one pass
+    this.grade = new GradeOutputPass();
     this.composer.addPass(this.grade);
   }
 
@@ -158,12 +166,16 @@ export class Game {
   applyQuality() {
     const q = this.settings.quality, dpr = window.devicePixelRatio || 1;
     const pr = q >= 2 ? Math.min(dpr, 2) : q === 1 ? Math.min(dpr, 1.25) : Math.min(dpr, 1) * 0.8;
-    this.renderer.setPixelRatio(pr);
+    this.renderer.setPixelRatio(pr * (this.autoRes?.scale ?? 1));
+    // past ~1.25 pixels per point the extra pixels already smooth the edges: 2x MSAA is plenty
+    const samples = this.renderer.getPixelRatio() > 1.25 ? 2 : 4;
+    for (const rt of [this.composer.renderTarget1, this.composer.renderTarget2]) if (rt.samples !== samples) { rt.samples = samples; rt.dispose(); }
     const moon = this.world.moonLight;
     moon.castShadow = q >= 1;
     const sm = q >= 3 ? 4096 : q >= 2 ? 2048 : 1024;
     if (moon.shadow.mapSize.x !== sm) { moon.shadow.mapSize.set(sm, sm); moon.shadow.map?.dispose(); moon.shadow.map = null; }
     this.setAO(q >= 3);
+    this.world.lightPool.setSizes(POOL_SIZES[Math.max(0, Math.min(3, q))]);
     document.body.classList.toggle('css-vignette', q < 2);
     this.resize();
   }
@@ -631,6 +643,7 @@ export class Game {
     }
     this.world.followShadow?.(this.camera.position);
     this.world.update(dt, this.time);
+    this.world.lightPool.update(dt, this.camera);
     this.aurora.material.uniforms.time.value = this.time;
     if (this.grade) {
       const u = this.grade.uniforms, P = this.player;
@@ -647,6 +660,33 @@ export class Game {
   }
 
   render() {
+    const r0 = this.renderer, moon = this.world.moonLight, proxy = this.world.shadowGroup;
+    // count every pass of the frame (the FPS counter shows the total)
+    r0.info.autoReset = false; r0.info.reset();
+    if (moon.castShadow) {
+      // Draw the shadow map once, with the scenery casting through its merged proxy,
+      // which only this pass sees. three draws shadows at the start of a render, so
+      // render the scene from a camera that sees nothing, into a 1x1 target.
+      if (!this.shadowCam) {
+        this.shadowCam = new THREE.OrthographicCamera(-0.01, 0.01, 0.01, -0.01, 0.1, 0.2);
+        this.shadowCam.position.set(0, -5000, 0); this.shadowCam.lookAt(0, -6000, 0);
+        this.shadowCam.layers.enableAll();
+        this.shadowRT = new THREE.WebGLRenderTarget(1, 1);
+      }
+      if (proxy) proxy.visible = true;
+      r0.shadowMap.needsUpdate = true;
+      const prev = r0.getRenderTarget();
+      r0.setRenderTarget(this.shadowRT);
+      r0.render(this.scene, this.shadowCam);
+      r0.setRenderTarget(prev);
+      if (proxy) proxy.visible = false;
+    } else this.scene.updateMatrixWorld();
+    // matrices are current: the passes below needn't walk the scene again
+    this.scene.matrixWorldAutoUpdate = false;
+    try { this.renderPasses(); } finally { this.scene.matrixWorldAutoUpdate = true; }
+  }
+
+  renderPasses() {
     if (this.settings.quality >= 2) {
       this.bloom.enabled = true;
       this.composer.render();

@@ -44,6 +44,7 @@ export function mergeWorld(root, isDynamic = () => false) {
   };
   for (const c of [...root.children]) visit(c);
   let before = 0, after = 0;
+  const merged = [];
   for (const list of buckets.values()) {
     before += list.length;
     if (list.length < 2) { after += list.length; continue; }
@@ -51,12 +52,100 @@ export function mergeWorld(root, isDynamic = () => false) {
     if (!m) { after += list.length; continue; }
     for (const x of list) x.parent.remove(x);
     root.add(m);
+    merged.push(m);
     after++;
   }
   // drop groups that are now empty
   const prune = (o) => { for (const c of [...o.children]) { prune(c); if ((c.type === 'Group' || c.type === 'Object3D') && c.children.length === 0 && !c.userData.dynamic) o.remove(c); } };
   prune(root);
-  return { before, after };
+  return { before, after, merged };
+}
+
+// Shadow proxy: the merged scenery is drawn into the shadow map as a few
+// position-only meshes cut into square chunks (so the shadow camera can skip the
+// ones outside its box), instead of one draw per material. The scenery itself
+// stops casting. The proxies stay hidden except while the shadow map is drawn
+// (see Game.render), so they never cost anything in the main view.
+export function buildShadowProxy(group, meshes, cell = 24) {
+  const chunks = new Map();
+  let taken = 0;
+  for (const m of meshes) {
+    const mt = m.material;
+    if (!m.castShadow || mt.alphaTest > 0 || mt.alphaMap || m.customDepthMaterial) continue;
+    // which faces the shadow pass draws: three renders the back faces of one-sided materials
+    const side = shadowSideOf(mt);
+    const pos = m.geometry.attributes.position, a = pos.array, n = pos.count;
+    for (let i = 0; i + 2 < n; i += 3) {
+      const o = i * 3;
+      const cx = (a[o] + a[o + 3] + a[o + 6]) / 3, cz = (a[o + 2] + a[o + 5] + a[o + 8]) / 3;
+      const key = side + ':' + Math.floor(cx / cell) + ':' + Math.floor(cz / cell);
+      let c = chunks.get(key);
+      if (!c) chunks.set(key, (c = { side, v: [] }));
+      for (let k = 0; k < 9; k++) c.v.push(a[o + k]);
+    }
+    m.castShadow = false;
+    taken++;
+  }
+  for (const c of chunks.values()) {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(c.v, 3));
+    g.computeBoundingSphere();
+    const p = new THREE.Mesh(g, proxyMat(c.side));
+    p.castShadow = true; p.receiveShadow = false;
+    p.matrixAutoUpdate = false;
+    group.add(p);
+  }
+  return { group, meshes: taken, chunks: chunks.size };
+}
+
+// Merge sibling meshes (in their parent's space) into one geometry, part after part.
+// counts[i] is how many vertices part i added, for drawRange.
+export function mergeParts(meshes) {
+  const geos = meshes.map((m) => { m.updateMatrix(); const g = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone(); g.applyMatrix4(m.matrix); return g; });
+  const counts = geos.map((g) => g.attributes.position.count);
+  const geometry = mergeGeometries(geos, false);
+  for (const g of geos) g.dispose();
+  return { geometry, counts };
+}
+
+// The group shadow proxies live in: hidden except while the shadow map is drawn.
+export function shadowGroup() {
+  const group = new THREE.Group();
+  group.name = 'shadowProxy';
+  group.visible = false;
+  group.userData.dynamic = true;
+  return group;
+}
+
+// only ever drawn by the shadow pass, which goes by shadowSide
+const proxyMats = {};
+function proxyMat(side) { return proxyMats[side] || (proxyMats[side] = new THREE.MeshBasicMaterial({ shadowSide: side, colorWrite: false })); }
+const shadowSideOf = (mt) => mt.shadowSide ?? (mt.side === THREE.DoubleSide ? THREE.DoubleSide : mt.side === THREE.BackSide ? THREE.FrontSide : THREE.BackSide);
+
+// One shadow-only mesh standing in for a set of small moving parts (window boards,
+// a door and its trim) while they're at rest. counts[i] is how many vertices part i
+// added, in order, so a drawRange can leave the last few out.
+export function partsProxy(group, meshes) {
+  const v = [], counts = [], tmp = new THREE.Vector3();
+  let side = THREE.BackSide;
+  for (const m of meshes) {
+    m.updateWorldMatrix(true, false);
+    const g = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry;
+    const a = g.attributes.position;
+    for (let i = 0; i < a.count; i++) { tmp.fromBufferAttribute(a, i).applyMatrix4(m.matrixWorld); v.push(tmp.x, tmp.y, tmp.z); }
+    if (g !== m.geometry) g.dispose();
+    counts.push(a.count);
+    const mt = Array.isArray(m.material) ? m.material[0] : m.material;
+    if (shadowSideOf(mt) === THREE.DoubleSide) side = THREE.DoubleSide;
+    m.castShadow = false;
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(v, 3));
+  geo.computeBoundingSphere();
+  const p = new THREE.Mesh(geo, proxyMat(side));
+  p.castShadow = true; p.matrixAutoUpdate = false;
+  group.add(p);
+  return { mesh: p, counts, parts: meshes };
 }
 
 // Merge the direct mesh children of every node under root (keeps pivots animatable).

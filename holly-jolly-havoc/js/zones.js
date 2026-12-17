@@ -297,6 +297,7 @@ export class MapState {
       for (const p of d.parts) { if (p.userData.base) { p.position.copy(p.userData.base); p.scale.copy(p.userData.baseS); } else { p.userData.base = p.position.clone(); p.userData.baseS = p.scale.clone(); } p.rotation.y = p.userData.baseRY ?? (p.userData.baseRY = p.rotation.y); }
       for (const s of d.signs) s.visible = true;
       for (const p of d.parts) p.visible = true;
+      this.world.setDoorShadow?.(d, true);
       if (was) this.game.nav?.refresh(d.box.minX, d.box.maxX, d.box.minZ, d.box.maxZ);
     }
     for (const w of W.windows) this.setBoards(w, BOARDS, false);
@@ -325,6 +326,7 @@ export class MapState {
     if (!d || d.open) return false;
     d.open = true; d.t = instant ? 1.1 : 0;   // instant: finish the animation on the next frame
     d.box.off = true;
+    this.world.setDoorShadow?.(d, false);
     for (const s of d.signs) s.visible = false;
     if (d.def.kind === 'door') for (const p of d.parts) if (!p.userData.e) p.visible = false;
     const newly = [d.def.a, d.def.b].filter((z) => !this.active.has(z));
@@ -414,16 +416,19 @@ export class MapState {
   setBoards(w, n, fx = true) {
     const old = w.boards;
     w.boards = Math.max(0, Math.min(BOARDS, n));
+    this.world.setWindowShadow?.(w);
+    // boards that are up are drawn by w.boardMesh; a plank mesh only shows while it flies off
     for (let i = 0; i < w.planks.length; i++) {
       const p = w.planks[i], b = p.userData.base;
       const want = i < w.boards;
-      if (want && (!p.visible || p.userData.flying)) {
-        p.userData.flying = false;
-        p.position.set(b.x, b.y, b.z); p.rotation.set(0, 0, b.rz); p.visible = true;
+      if (want && !p.userData.up) {
+        p.userData.up = true;
+        p.userData.flying = false; p.visible = false;
+        p.position.set(b.x, b.y, b.z); p.rotation.set(0, 0, b.rz);
         if (fx) { this.game.fx.puff(w.c.clone().setY(b.y), 0xd8c0a0, 3, 0.4, 0.4); }
-      } else if (!want && p.visible && !p.userData.flying) {
-        if (fx) { p.userData.flying = true; this.plankAnims.push({ p, t: 0, vx: (Math.random() - 0.5) * 2, vy: 2 + Math.random() * 2, vz: -3 - Math.random() * 2, rz: (Math.random() - 0.5) * 8 }); }
-        else p.visible = false;
+      } else if (!want && p.userData.up) {
+        p.userData.up = false;
+        if (fx) { p.position.set(b.x, b.y, b.z); p.rotation.set(0, 0, b.rz); p.visible = true; p.userData.flying = true; this.plankAnims.push({ p, t: 0, vx: (Math.random() - 0.5) * 2, vy: 2 + Math.random() * 2, vz: -3 - Math.random() * 2, rz: (Math.random() - 0.5) * 8 }); }
       }
     }
     if (fx && w.boards < old) {

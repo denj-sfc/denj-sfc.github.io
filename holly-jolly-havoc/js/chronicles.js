@@ -155,6 +155,8 @@ export class Chronicles {
   _build() {
     for (const E of ENTRIES) {
       const root = buildMusicBox();
+      // only the case casts: the rest is too small to see in the moon's shadow map
+      root.children.forEach((c, i) => { if (i > 0) c.traverse((o) => { o.castShadow = false; }); });
       root.position.set(E.x, -(E.sink || 0), E.z);
       // deterministic rotation so each box faces a slightly different direction
       root.rotation.y = ((E.x * 2.3 + E.z * 1.7) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2);
