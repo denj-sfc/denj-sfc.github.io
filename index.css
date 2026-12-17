@@ -199,7 +199,6 @@ main { position: relative; z-index: 1; }
 .interior {
   position: absolute; inset: 0; border-radius: 50%; overflow: hidden;
 }
-.int-slop  { background: radial-gradient(circle at 50% 35%, #3f6cc4 0%, #1a3368 55%, #0b1638 100%); }
 .int-havoc { background: radial-gradient(circle at 50% 35%, #9b2a3a 0%, #4a0f1c 55%, #1a0409 100%); }
 
 .ground {
@@ -219,7 +218,6 @@ main { position: relative; z-index: 1; }
   will-change: transform;
 }
 .thing svg { width: 100%; height: 100%; display: block; }
-.thing.knight { color: #fff; font-family: "Segoe UI Symbol", "DejaVu Sans", serif; }
 .gate {
   position: absolute; left: 0; top: 0;
   width: calc(var(--g) * .085); height: calc(var(--g) * .11);
@@ -303,7 +301,7 @@ main { position: relative; z-index: 1; }
   transform: rotate(var(--rot, 2deg));
   filter: drop-shadow(0 6px 6px rgba(0,0,0,.3));
 }
-.unit:nth-child(2) .tag { --rot: -3deg; }
+.unit[data-app="havoc"] .tag { --rot: -3deg; }
 .tag::before { /* hole */
   content: ""; position: absolute; left: 10px; top: 50%; width: 7px; height: 7px; margin-top: -3px;
   border-radius: 50%; background: #6a5a48;

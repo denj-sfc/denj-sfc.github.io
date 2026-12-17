@@ -361,3 +361,20 @@ body.css-vignette #hud::before { content: ""; position: absolute; inset: 0; poin
 /* ---------------------------------------------------------------- version */
 .ver { font-size: 12px; letter-spacing: 1px; color: rgba(220, 235, 255, 0.55); margin: 6px 0 0; }
 .ver.corner { position: absolute; right: 14px; bottom: 10px; margin: 0; text-shadow: 0 1px 3px #000; }
+
+/* ---------------------------------------------------------------- the quest */
+#quest-tag { position: absolute; left: 50%; top: 92px; transform: translateX(-50%); font: bold 15px var(--font); color: #bfe8ff; background: rgba(8, 20, 40, 0.7); border: 1px solid rgba(140, 210, 255, 0.5); border-radius: 10px; padding: 5px 14px; text-shadow: 0 1px 3px #000; white-space: nowrap; box-shadow: 0 0 14px rgba(90, 180, 255, 0.35); }
+#letter { position: absolute; left: 5%; top: 46%; width: min(400px, 40vw); transform: translateY(-50%) rotate(1.5deg) scale(0.96); opacity: 0; pointer-events: none; transition: opacity 0.35s, transform 0.35s; background: linear-gradient(170deg, #f8ecd0, #ead7ae); color: #3a2414; border-radius: 6px; padding: 18px 22px; font: 15px/1.45 Georgia, "Times New Roman", serif; box-shadow: 0 14px 40px rgba(0, 0, 0, 0.6), inset 0 0 40px rgba(140, 90, 30, 0.25); }
+#letter.show { opacity: 1; transform: translateY(-50%) rotate(1.5deg); }
+#letter p { margin: 0 0 8px; }
+#letter ul { margin: 0 0 8px; padding-left: 18px; }
+#letter li { margin-bottom: 4px; }
+#letter .sig { text-align: right; font-style: italic; }
+#letter .hint { font: 12px var(--font); color: #7a5a3a; text-align: center; margin: 6px 0 0; }
+.pause-quest { font-size: 14px; color: #bfe8ff; max-width: 460px; margin: 6px auto 12px; text-align: left; background: rgba(20, 40, 70, 0.45); border-radius: 10px; padding: 8px 14px; }
+.pause-quest:empty { display: none; }
+.pause-quest ul { list-style: none; margin: 4px 0 0; padding: 0; }
+.pause-quest li { margin: 2px 0; opacity: 0.9; }
+.pause-quest li.done { color: #9af0b0; }
+.pause-quest li.unk { opacity: 0.5; }
+.best .quest { color: #9adfff; }

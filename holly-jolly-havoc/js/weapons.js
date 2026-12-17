@@ -272,13 +272,22 @@ function vmRifle() {
   Mk(g, new THREE.BoxGeometry(0.045, 0.15, 0.06), blk, 0, -0.065, -0.13, -0.22);
   Mk(g, new THREE.BoxGeometry(0.045, 0.12, 0.055), wood, 0, -0.05, 0.03, 0.25);
   Mk(g, new THREE.BoxGeometry(0.05, 0.075, 0.24), wood, 0, 0.0, 0.2, -0.08);
-  // nutcracker hat on the receiver, then iron sights: rear ring, front post with a bead
-  Mk(g, new THREE.CylinderGeometry(0.022, 0.026, 0.05, 10), mat(null, { color: 0x141414 }), 0, 0.115, 0.1);
-  Mk(g, new THREE.BoxGeometry(0.03, 0.022, 0.02), blk, 0, 0.1, -0.02);
-  Mk(g, new THREE.TorusGeometry(0.012, 0.004, 8, 18), blk, 0, 0.112, -0.02);
-  Mk(g, new THREE.BoxGeometry(0.02, 0.022, 0.02), blk, 0, 0.083, -0.6);
-  Mk(g, new THREE.BoxGeometry(0.006, 0.026, 0.008), blk, 0, 0.1, -0.6);
-  glowDot(g, 0xffd040, 0, 0.112, -0.6, 0.0035);
+  // nutcracker hat badge on the left of the receiver: seen from the hip, out of the sight line
+  const hatM = mat(null, { color: 0x141414, roughness: 0.6 });
+  Mk(g, new THREE.CylinderGeometry(0.019, 0.024, 0.03, 12), hatM, -0.05, 0.055, 0.03, 0, 0, Math.PI / 2);
+  Mk(g, new THREE.CylinderGeometry(0.0245, 0.0245, 0.007, 12), gold, -0.039, 0.055, 0.03, 0, 0, Math.PI / 2);
+  Mk(g, new THREE.CylinderGeometry(0.02, 0.02, 0.003, 12), mat(null, { color: 0xc0182a, roughness: 0.4 }), -0.0655, 0.055, 0.03, 0, 0, Math.PI / 2);
+  // iron sights, both centred on the sight line (y = 0.112):
+  // rear aperture ring with protective ears on a base block
+  Mk(g, new THREE.BoxGeometry(0.05, 0.012, 0.022), blk, 0, 0.0985, -0.02);
+  for (const s of [-1, 1]) Mk(g, new THREE.BoxGeometry(0.006, 0.036, 0.02), blk, s * 0.022, 0.11, -0.02);
+  Mk(g, new THREE.TorusGeometry(0.014, 0.004, 8, 24), blk, 0, 0.112, -0.02);
+  // front post with a glowing bead inside a hood
+  Mk(g, new THREE.BoxGeometry(0.038, 0.012, 0.02), blk, 0, 0.088, -0.6);
+  Mk(g, new THREE.BoxGeometry(0.005, 0.02, 0.006), blk, 0, 0.102, -0.6);
+  glowDot(g, 0xffd040, 0, 0.112, -0.6, 0.0032);
+  Mk(g, new THREE.TorusGeometry(0.016, 0.0025, 6, 16, Math.PI), blk, 0, 0.106, -0.6);
+  for (const s of [-1, 1]) Mk(g, new THREE.BoxGeometry(0.005, 0.012, 0.006), blk, s * 0.016, 0.1, -0.6);
   mittens(g, [0, -0.045, 0.06], [0, -0.01, -0.36]);
   return { g, muzzle: new THREE.Vector3(0, 0.065, -0.67), sightY: 0.112, hip: [0.26, -0.24, -0.47], ads: -0.36 };
 }
@@ -580,6 +589,7 @@ export class Arsenal {
         const r = spread * Math.sqrt(Math.random()), th = Math.random() * Math.PI * 2;
         _d.copy(_f).addScaledVector(_r, Math.cos(th) * r).addScaledVector(_u, Math.sin(th) * r).normalize();
         const res = this.trace(origin, _d, w.pierce);
+        g.quest?.shot(origin, _d, res.t);
         const end = origin.clone().addScaledVector(_d, res.t);
         let falloff = 1;
         if (w.falloff) { const [n, f, m] = w.falloff; falloff = res.t <= n ? 1 : res.t >= f ? m : 1 - (1 - m) * (res.t - n) / (f - n); }

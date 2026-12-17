@@ -57,14 +57,14 @@ letters[6].el.classList.add('broken'); // every neon sign has one
     'BULLETIN FROM THE SERVER ROOM AT THE NORTH POLE',
     'every snowflake on this page is simulated one at a time and none of them are identical (some of them are identical)',
     'please do not lick the window',
-    'two (2) webapps currently on display',
+    'one (1) webapp currently on display',
     'the moon is a radial-gradient and it is watching',
     'an elf has been promoted to senior elf',
     'the fog regrows at roughly the speed of regret',
     'snow settles on real DOM elements · getBoundingClientRect is doing its best',
     'this shop has never been staffed',
     'if the window writes back, do not reply',
-    'shake the globes · they like it',
+    'shake the globe · it likes it',
     'type secret words anywhere · the receipt knows',
     'all prices £0.00 forever',
   ];
@@ -317,7 +317,7 @@ function updateWritings(k) {
 
 const MESSAGES = [
   'hello?', 'who is out there', 'hold to breathe on me', "it's warmer in here",
-  'the snow is real (it is in the DOM)', 'two games inside', '♡', 'click a globe',
+  'the snow is real (it is in the DOM)', 'a game inside', '♡', 'click a globe',
   'do not lick the glass', 'shake them', 'we can see you too', "help i'm a div",
   'merry whatever', 'the moon blinks', 'wipe harder', 'nice cursor', 'shop closes never',
   'is it christmas out there', 'read the receipt',
@@ -1035,7 +1035,6 @@ function renderReceipt() {
     row('POINTER TRAVEL', (stats.dist / 3780).toFixed(2) + ' m'),
     rule,
     'ITEMS ON DISPLAY',
-    row('SLOPFEST', '1'),
     row('HOLLY JOLLY HAVOC', havoc?.available === false ? 'SOON' : '1'),
     rule,
     row('SUBTOTAL', '£0.00'),

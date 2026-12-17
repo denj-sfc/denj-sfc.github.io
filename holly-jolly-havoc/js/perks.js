@@ -18,7 +18,7 @@ export const PERK_KEYS = Object.keys(PERKS);
 
 export class Perks {
   constructor(game) { this.game = game; this.owned = new Set(); this.comebacks = 0; }
-  reset() { this.owned.clear(); this.comebacks = 0; this.game.recalcMaxHp(); }
+  reset() { this.owned.clear(); this.comebacks = 0; this.blessed = false; this.game.recalcMaxHp(); }
   has(k) { return this.owned.has(k); }
   get full() { return this.owned.size >= PERK_LIMIT; }
   cost(k) { const P = PERKS[k]; return this.game.mp && P.mpCost ? P.mpCost : P.cost; }
@@ -38,7 +38,7 @@ export class Perks {
   // going down costs every perk
   loseAll() {
     const g = this.game;
-    if (!this.owned.size) return;
+    if (!this.owned.size || this.blessed) return;   // Santa's Blessing (the quest reward) keeps them
     const hadStocking = this.owned.has('stocking');
     this.owned.clear();
     g.recalcMaxHp();

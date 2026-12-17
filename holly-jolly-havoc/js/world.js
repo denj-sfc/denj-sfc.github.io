@@ -803,7 +803,7 @@ export function buildWorld(scene, quality = 2) {
   W.setPower(false);
 
   W.update = (dt, time) => {
-    treeLight.intensity = 45 + Math.sin(time * 2.3) * 6 + Math.sin(time * 7.1) * 3;
+    treeLight.intensity = (45 + Math.sin(time * 2.3) * 6 + Math.sin(time * 7.1) * 3) * (W.treeK ?? 1);
     if (W.treeStar) { W.treeStar.rotation.y = time * 0.6; W.treeStar.userData.glow.material.opacity = 0.75 + Math.sin(time * 3) * 0.2; }
     for (const l of W.lights) {
       let k = 1;
@@ -840,6 +840,7 @@ export function makePineTree(h = 6, { ornaments = false } = {}) {
   g.add(trunk);
   const pine = mat('pine', { roughness: 0.95, side: THREE.DoubleSide });
   const snow = mat('snow', { roughness: 0.95, side: THREE.DoubleSide });
+  const pineUnder = mat('pine', { color: 0x4a6a50, roughness: 1 });
   const layers = 5;
   const L = [];
   for (let i = 0; i < layers; i++) { const t = i / layers; L.push({ r: h * 0.36 * (1 - t * 0.75), lh: h * 0.32, base: h * 0.18 + t * h * 0.62 }); }
@@ -855,6 +856,12 @@ export function makePineTree(h = 6, { ornaments = false } = {}) {
     cone.position.y = h * 0.18 + t * h * 0.62 + lh / 2;
     cone.rotation.y = i;
     g.add(cone);
+    // close each layer underneath so you don't see up inside the hollow cones from below
+    const ukey = `u${r.toFixed(2)}`;
+    if (!pineGeoCache.has(ukey)) { const d = new THREE.CircleGeometry(r, 14); d.rotateX(Math.PI / 2); pineGeoCache.set(ukey, d); }
+    const under = mesh(pineGeoCache.get(ukey), pineUnder);
+    under.position.y = cone.position.y - lh / 2 + 0.01;
+    g.add(under);
     const cap = mesh(new THREE.ConeGeometry(r * 0.45, lh * 0.3, 14, 1, true), snow);
     cap.position.y = cone.position.y + lh * 0.36;
     g.add(cap);

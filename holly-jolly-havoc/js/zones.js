@@ -65,7 +65,7 @@ export class MapState {
       const g = this.placed(spot);
       const body = mat(null, { color: new THREE.Color(P.color).multiplyScalar(0.75), roughness: 0.4, metalness: 0.25 });
       const W = 1.3, H = 2.3, D = 0.9;
-      g.add(mesh(tiledBox(W, H, D, 0), body)).position.y = H / 2;
+      const cab = mesh(tiledBox(W, H, D, 0), body); cab.position.y = H / 2; g.add(cab);
       const top = mesh(new THREE.BoxGeometry(W + 0.1, 0.12, D + 0.1), trim); top.position.y = H; g.add(top);
       const base = mesh(new THREE.BoxGeometry(W + 0.1, 0.12, D + 0.1), trim); base.position.y = 0.06; g.add(base);
       const panelM = new THREE.MeshStandardMaterial({ map: signTexture(`${P.icon} ${P.name}`, P.desc, { w: 512, h: 512, bg: hex(new THREE.Color(P.color).multiplyScalar(0.35).getHex()), fg: '#fff6e0', accent: hex(P.color) }), emissive: 0xffffff, emissiveMap: null, emissiveIntensity: 0.06, roughness: 0.3 });
@@ -170,7 +170,8 @@ export class MapState {
     const stoneM = mat('stone', { color: 0x9aa4b8 });
     const iron = mat('metal', { color: 0x3a3f48, metalness: 0.7, roughness: 0.35 });
     // furnace arch behind, anvil in front
-    g.add(mesh(tiledBox(3.0, 2.6, 1.1, 1.5), stoneM)).position.set(0, 1.3, -0.25);
+    // (Object3D.add returns the parent, so position the furnace before adding it)
+    const furnace = mesh(tiledBox(3.0, 2.6, 1.1, 1.5), stoneM); furnace.position.set(0, 1.3, -0.25); g.add(furnace);
     const coalsM = new THREE.MeshStandardMaterial({ color: 0x401008, emissive: 0xff5a10, emissiveIntensity: 0.15, roughness: 0.9 });
     const mouth = new THREE.Mesh(new THREE.PlaneGeometry(1.4, 0.9), coalsM); mouth.position.set(0, 1.0, 0.31); g.add(mouth);
     const hood = mesh(new THREE.CylinderGeometry(0.5, 1.2, 1.2, 4), stoneM); hood.position.set(0, 3.2, -0.25); hood.rotation.y = Math.PI / 4; g.add(hood);
@@ -257,6 +258,7 @@ export class MapState {
     this.netT = 0;
     this.joinedAt = this.game.time;
     this.game.hud?.setPrompt(null);
+    this.game.quest?.reset();
   }
   onWaveStart() { this.rebuiltThisWave = 0; }
 
@@ -268,7 +270,7 @@ export class MapState {
   openDoor(id, by = null, instant = false) {
     const d = this.doorById(id), g = this.game;
     if (!d || d.open) return false;
-    d.open = true; d.t = instant ? 10 : 0;
+    d.open = true; d.t = instant ? 1.1 : 0;   // instant: finish the animation on the next frame
     d.box.off = true;
     for (const s of d.signs) s.visible = false;
     if (d.def.kind === 'door') for (const p of d.parts) if (!p.userData.e) p.visible = false;
@@ -575,6 +577,7 @@ export class MapState {
       if (a.t > 0.9 || !a.p.userData.flying) { if (a.p.userData.flying) { a.p.visible = false; a.p.userData.flying = false; } this.plankAnims.splice(i, 1); }
     }
     this.updateBox(dt);
+    g.quest?.update(dt);
     const F = this.forge;
     F.star.rotation.y += dt * (F.busy > 0 ? 9 : this.powered ? 1.2 : 0.2);
     F.star.position.y = 2.1 + Math.sin(g.time * 2) * 0.06 + (F.busy > 0 ? Math.sin(F.busy * Math.PI / 1.4) * 0.4 : 0);
@@ -614,8 +617,9 @@ export class MapState {
         consider({ kind: 'win', w }, Math.hypot(rx, rz) + 0.4);
       }
       for (const s of this.stations) {
-        const dist = Math.hypot(P.pos.x - s.use.x, P.pos.z - s.use.z);
-        if (dist < 1.6 && !(s.kind === 'box' && this.box.state !== 'idle' && !(this.box.state === 'offer' && this.box.mine))) consider({ kind: s.kind, s }, dist);
+        if (s.kind === 'quest' && !s.active()) continue;
+        const dist = s.dist ? s.dist(P) : Math.hypot(P.pos.x - s.use.x, P.pos.z - s.use.z);
+        if (dist < (s.r ?? 1.6) && !(s.kind === 'box' && this.box.state !== 'idle' && !(this.box.state === 'offer' && this.box.mine))) consider({ kind: s.kind, s }, dist - (s.pri || 0));
       }
     }
     // describe it
@@ -671,6 +675,9 @@ export class MapState {
       } else if (k === 'sweater') {
         if (P.armor >= P.maxArmor) text = 'Your sweater is already toasty';
         else { text = 'Put on an Ugly Sweater'; sub = `+50 armour · ${ck(s.price)}`; act = () => { if (g.cookies < s.price) return this.deny(); g.cookies -= s.price; P.armor = Math.min(P.maxArmor, P.armor + 50); audio.play('buy'); }; }
+      } else if (k === 'quest') {
+        const d = s.describe(dt, input);
+        if (d) { text = d.text; sub = d.sub || ''; act = d.act || null; hold = !!d.hold; }
       } else if (k === 'bombs') {
         if (A.grenades >= A.maxGrenades) text = 'Bauble bombs are full';
         else { text = 'Refill bauble bombs'; sub = ck(s.price); act = () => { if (g.cookies < s.price) return this.deny(); g.cookies -= s.price; A.grenades = A.maxGrenades; audio.play('buy'); }; }
@@ -686,15 +693,16 @@ export class MapState {
   netState() {
     let mask = 0;
     this.world.doors.forEach((d, i) => { if (d.open) mask |= 1 << i; });
-    return [mask, this.powered ? 1 : 0, this.boxDest, this.world.windows.map((w) => w.boards).join('')];
+    return [mask, this.powered ? 1 : 0, this.boxDest, this.world.windows.map((w) => w.boards).join(''), this.game.quest.netState()];
   }
   applyNet(m) {
     if (!m) return;
-    const [mask, power, spot, boards] = m;
+    const [mask, power, spot, boards, quest] = m;
     this.world.doors.forEach((d, i) => { if (mask & (1 << i) && !d.open) this.openDoor(d.def.id, null, this.game.time - (this.joinedAt ?? 0) < 1.5); });
     if (power && !this.powered) this.setPower(true, null, this.game.time - (this.joinedAt ?? 0) < 1.5);
     if (spot !== this.boxDest) this.moveBox(spot, this.game.time - (this.joinedAt ?? 0) < 1.5);
     if (typeof boards === 'string') this.world.windows.forEach((w, i) => { const n = +boards[i]; if (!Number.isNaN(n) && n !== w.boards) this.setBoards(w, n, true); });
+    this.game.quest.applyNet(quest);
   }
 
   // ------------------------------------------------------------ minimap

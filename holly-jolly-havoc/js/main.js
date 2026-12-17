@@ -75,6 +75,10 @@ function refreshBest() {
     } catch { /* ignore */ }
   }
   $('best').innerHTML = parts.length ? '★ Best · ' + parts.join(' · ') : '';
+  try {
+    const q = JSON.parse(localStorage.getItem('hjh-quest') || 'null');
+    if (q?.done) $('best').innerHTML += `<div class="quest">🔔 Silent Night complete${q.done > 1 ? ` ×${q.done}` : ''}${q.best ? ` · best ${Math.floor(q.best / 60)}:${String(q.best % 60).padStart(2, '0')}` : ''}</div>`;
+  } catch { /* ignore */ }
 }
 
 let difficulty = settings.difficulty || 'naughty';
@@ -136,6 +140,7 @@ document.addEventListener('pointerlockchange', () => {
     $('btn-quit').textContent = game.mp ? 'Leave Game' : 'Quit to Menu';
     const gifts = game.gifts.summary();
     $('pause-gifts').textContent = gifts ? `Gifts: ${gifts}` : '';
+    $('pause-quest').innerHTML = game.quest.log();
     $('pause').classList.remove('hidden');
   }
 });

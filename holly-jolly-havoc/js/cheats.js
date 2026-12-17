@@ -27,6 +27,7 @@ const ACTIONS = [
   ['levels', '⭐', 'Max Weapon Levels'],
   ['perks', '🥤', 'Every Perk'],
   ['doors', '🚪', 'Open Every Door + Power'],
+  ['quest', '🔔', 'Next Quest Step'],
   ['heal', '❤️', 'Refill Health, Armour & Ammo'],
   ['gift', '🎀', "Open a Santa's Gift"],
   ['sugar', '🍬', 'Sugar Rush'],
@@ -165,6 +166,7 @@ export class Cheats {
         msg = 'Topped up'; break;
       case 'gift': if (!g.gifts.available.length) { msg = 'You already have every gift'; break; } this.close(false); g.gifts.show(); return;
       case 'sugar': case 'naughty': this.close(); g.activatePower(a); return;
+      case 'quest': msg = this.questStep(); break;
       case 'killall': msg = `${this.killAll()} enemies flattened`; break;
       case 'next': {
         const W = g.waves;
@@ -175,6 +177,26 @@ export class Cheats {
     }
     audio.play('buy');
     if (msg) g.hud.toast(`🎅 ${msg}`, 'power', '#ffd060');
+  }
+
+  // jump the "Silent Night" quest forward one step
+  questStep() {
+    const g = this.game, q = g.quest, s = q.s, me = q.me();
+    if (!g.map.powered) g.map.setPower(true, null);
+    switch (s.st) {
+      case 0: q.act('letter', 0, me); return 'Quest started';
+      case 1:
+        if (!(s.f & 8)) q.act('shoot', 0, me);
+        if (!(s.f & 16)) q.act('ice', 0, me);
+        q.act('bell', 0, me); q.act('bell', 1, me); q.act('oven', 0, me);
+        while (q.s.st === 1 && q.carried() > 0) q.act('hang', 0, me);
+        return 'Bells found and hung';
+      case 2: q.commit({ ...s, souls: [s.need, s.need, s.need], st: 3 }); return 'Lanterns filled';
+      case 3: if (s.forge < 0) q.act('forge', 0, me); q.commit({ ...q.s, forge: 0 }); q.act('take', 0, me); return 'You have the Frozen Star';
+      case 4: if (!q.s.car) q.act('grab', 0, me); q.act('place', 0, me); return 'Star placed: here it comes';
+      case 5: { const b = q.boss(); if (q.s.sh) { q.commit({ ...q.s, sh: 0, cr: 0 }); return 'Shield broken'; } if (b) { b.hurt(b.maxHp * 0.34, { point: b.center.clone(), weapon: 'cheat', raw: true }); return 'Ouch'; } return 'Wait for the Wraith…'; }
+      default: return 'Quest already complete';
+    }
   }
 
   killAll() {

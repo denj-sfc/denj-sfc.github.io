@@ -88,6 +88,7 @@
             <li>The <b>Star Forge</b> upgrades the weapon in your hands: more damage, a bigger magazine and a new camo.</li>
             <li>Health comes back fully once you stop getting hit. Solo, <b>Cocoa Comeback</b> gets you back up (three times).</li>
             <li>Every fifth wave brings a <b>boss</b>, and Santa lets you keep one <b>gift</b> afterwards.</li>
+            <li>Some say a naughty elf left a letter somewhere in the square…</li>
           </ul>
           <h3>Power-ups</h3>
           <ul class="tips">
@@ -204,6 +205,8 @@
     <div id="zone-tag"></div>
     <div id="zone-banner"><small>Area opened</small><b id="zone-name"></b><span id="zone-sub"></span></div>
     <div id="power-banner"><b id="pb-title"></b><span id="pb-sub"></span></div>
+    <div id="quest-tag" class="hidden"></div>
+    <div id="letter"></div>
     <div id="toasts"></div>
     <div id="intermission" class="hidden">
       <div class="inter-title">Wave <span id="i-wave">1</span> incoming in <b id="i-time">20</b></div>
@@ -225,6 +228,7 @@
       <p id="pause-sub">Click Resume to grab the mouse again.</p>
       <p class="pause-online hidden" id="pause-online">You're online: the game keeps running while this menu is open.</p>
       <p class="pause-gifts" id="pause-gifts"></p>
+      <div class="pause-quest" id="pause-quest"></div>
       <p class="ver" data-ver></p>
       <button class="btn play" id="btn-resume">Resume</button>
       <div class="row">

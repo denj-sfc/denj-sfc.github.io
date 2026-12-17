@@ -192,6 +192,18 @@ const SFX = {
   teleport(t, o) { nz(t, o, 0.6, 0.5, 'bandpass', 3000, 200, 2); osc(t, o, 'sine', 1200, 100, 0.5, 0.15); },
   chain(t, o) { for (let i = 0; i < 6; i++) bell(t + i * 0.03, o, 2500 + Math.random() * 1500, 0.12, 0.05, 0); nz(t, o, 0.3, 0.4, 'highpass', 2000, null, 1); },
   slamWarn(t, o) { osc(t, o, 'sawtooth', 60, 120, 0.9, 0.15, 0.3); },
+  // the quest
+  silverBell(t, o, p) { bell(t, o, 880 * p, 2.6, 0.24, 0.9); bell(t + 0.004, o, 1320 * p, 1.6, 0.08, 0.7); sleighBells(t, o, 0.12); },
+  bellPeal(t, o) {
+    // the opening of "Silent Night" (Gruber, 1818) on church bells
+    const n = [[392, 0], [440, 0.6], [392, 0.8], [330, 1.2], [392, 2.4], [440, 3.0], [392, 3.2], [330, 3.6], [587, 4.8], [587, 5.6], [494, 6.0], [523, 7.2], [523, 8.0], [392, 8.4]];
+    for (const [f, d] of n) { bell(t + d * 0.62, o, f * 2, 2.4, 0.2, 0.9); bell(t + d * 0.62, o, f, 1.8, 0.07, 0.9); }
+  },
+  quest(t, o) { osc(t, o, 'sine', 65, 65, 2.2, 0.25, 0.4); [523, 659, 784, 988, 1319].forEach((f, i) => bell(t + 0.1 + i * 0.16, o, f, 1.6, 0.09, 0.9)); },
+  soul(t, o) { osc(t, o, 'sine', 500, 1500, 0.5, 0.08, 0.05); bell(t + 0.45, o, 1760, 0.6, 0.05, 0.7); nz(t, o, 0.5, 0.08, 'bandpass', 3000, 6000, 3, 0.1); },
+  crystal(t, o, p) { nz(t, o, 0.35, 0.5, 'highpass', 3500 * p, null, 1); for (let i = 0; i < 7; i++) bell(t + i * 0.025, o, (2500 + Math.random() * 2500) * p, 0.4, 0.06, 0.4); osc(t, o, 'triangle', 900 * p, 300, 0.2, 0.15); },
+  shield(t, o) { osc(t, o, 'sawtooth', 70, 140, 1.2, 0.16, 0.2); bell(t + 0.2, o, 1976, 1.5, 0.1, 0.8); nz(t, o, 1, 0.25, 'bandpass', 4000, 800, 3, 0.3); },
+  letter(t, o) { for (let i = 0; i < 3; i++) nz(t + i * 0.08, o, 0.12, 0.25, 'bandpass', 2600 + i * 400, 1500, 1.2); },
   fuse(t, o) { for (let i = 0; i < 4; i++) bell(t + i * 0.1, o, 2637, 0.1, 0.1, 0); },
 };
 

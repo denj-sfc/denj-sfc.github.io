@@ -19,6 +19,7 @@ import { Waves, DIFFICULTY } from './waves.js';
 import { Hud } from './hud.js';
 import { MapState } from './zones.js';
 import { Perks } from './perks.js';
+import { Quest } from './quest.js';
 import { Gifts, giftWave } from './gifts.js';
 import { TYPES } from './enemies.js';
 import { audio } from './audio.js';
@@ -86,6 +87,7 @@ export class Game {
     this.world = buildWorld(this.scene, settings.quality);
     // stations (perk machines, wall-buys…) are part of the static scenery, so build them before merging
     this.map = new MapState(this);
+    this.quest = new Quest(this);
     this.mergeStats = mergeWorld(this.scene, (o) => o === this.camera);
     // image-based lighting, glittering snow and a living aurora
     const envMap = buildEnvironment(renderer);
@@ -285,6 +287,7 @@ export class Game {
 
   explode(pos, radius, dmg, owner, opts = {}) {
     this.explodeFx(pos, radius, owner, opts.aurora);
+    if (owner === 'player' && this.state === 'playing') this.quest.blast(pos, radius);
     if (this.mp) this.mp.event(['boom', Math.round(pos.x * 100) / 100, Math.round(pos.y * 100) / 100, Math.round(pos.z * 100) / 100, radius, owner === 'enemy' ? 1 : 0, opts.aurora ? 1 : 0]);
     const freeze = opts.aurora && this.arsenal.stats('aurora').freezeBlast;
     let hit = false, kill = false;
@@ -335,6 +338,7 @@ export class Game {
   // runs where the enemy is real (solo or host)
   onEnemyKilled(e, info = {}) {
     if (this.state !== 'playing') return;
+    this.quest.onKill(e);
     if (this.isHost) this.mp.event(['edie', e.id, info.noReward ? 1 : 0]);
     if (info.noReward) return;
     const at = e.pos.clone(); at.y += e.T.height * e.scale * 0.8;

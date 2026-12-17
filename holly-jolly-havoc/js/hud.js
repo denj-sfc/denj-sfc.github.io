@@ -8,14 +8,14 @@ const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&
 const hex = (c) => '#' + c.toString(16).padStart(6, '0');
 
 const $ = (id) => document.getElementById(id);
-const ENEMY_COLORS = { frostling: '#ffffff', ginger: '#d08040', lobber: '#80c8ff', mimic: '#ff4060', nutcracker: '#ff2030', reindeer: '#c08850', yeti: '#a0f0ff', krampus: '#ff2020' };
+const ENEMY_COLORS = { frostling: '#ffffff', ginger: '#d08040', lobber: '#80c8ff', mimic: '#ff4060', nutcracker: '#ff2030', reindeer: '#c08850', yeti: '#a0f0ff', krampus: '#ff2020', wraith: '#80e0ff' };
 const PICKUP_COLORS = { health: '#ff5a6a', ammo: '#ffd060', armor: '#60ff90', grenade: '#60ff90', power: '#ff60ff' };
 
 export class Hud {
   constructor(game) {
     this.game = game;
     this.el = {};
-    for (const id of ['hud', 'h-score', 'h-cookies', 'combo', 'h-combo', 'h-combo-fill', 'h-wave', 'h-left', 'boss', 'boss-name', 'boss-fill', 'h-hp', 'h-hp-fill', 'h-armor', 'h-armor-fill', 'h-gren', 'ab-dash-cd', 'slots', 'h-wname', 'h-mag', 'h-res', 'h-reload', 'banner', 'banner-title', 'banner-sub', 'toasts', 'intermission', 'i-wave', 'i-time', 'killfeed', 'crosshair', 'hitmarker', 'frost', 'hurt', 'pickup-flash', 'splats', 'scope', 'dir-layer', 'powers', 'fps', 'minimap', 'prompt', 'prompt-text', 'prompt-sub', 'perks', 'zone-tag', 'zone-banner', 'zone-name', 'zone-sub', 'power-banner', 'pb-title', 'pb-sub']) this.el[id] = $(id);
+    for (const id of ['hud', 'h-score', 'h-cookies', 'combo', 'h-combo', 'h-combo-fill', 'h-wave', 'h-left', 'boss', 'boss-name', 'boss-fill', 'h-hp', 'h-hp-fill', 'h-armor', 'h-armor-fill', 'h-gren', 'ab-dash-cd', 'slots', 'h-wname', 'h-mag', 'h-res', 'h-reload', 'banner', 'banner-title', 'banner-sub', 'toasts', 'intermission', 'i-wave', 'i-time', 'killfeed', 'crosshair', 'hitmarker', 'frost', 'hurt', 'pickup-flash', 'splats', 'scope', 'dir-layer', 'powers', 'fps', 'minimap', 'prompt', 'prompt-text', 'prompt-sub', 'perks', 'zone-tag', 'zone-banner', 'zone-name', 'zone-sub', 'power-banner', 'pb-title', 'pb-sub', 'quest-tag', 'letter']) this.el[id] = $(id);
     this.mm = this.el.minimap.getContext('2d');
     this.hitT = 0; this.hurtK = 0; this.bannerT = 0; this.boss = null;
     this.dirs = [];
@@ -48,7 +48,9 @@ export class Hud {
     this.el['zone-banner'].classList.remove('show');
     this.el['power-banner'].classList.remove('show');
     this.el['zone-tag'].textContent = '';
-    this.zoneT = 0; this.powerT = 0;
+    this.zoneT = 0; this.powerT = 0; this.letterT = 0;
+    this.el.letter.classList.remove('show');
+    this.questTag(null);
     this.setPrompt(null);
     this.hurtK = 0;
   }
@@ -75,6 +77,19 @@ export class Hud {
     this.zoneT = 3;
   }
   zoneTag(name) { this.el['zone-tag'].textContent = name; }
+  // the quest: a persistent line under the wave counter, and the letter that starts it
+  questTag(text) {
+    if (this.questText === text) return;
+    this.questText = text;
+    this.el['quest-tag'].textContent = text || '';
+    this.el['quest-tag'].classList.toggle('hidden', !text);
+  }
+  letter(html) {
+    this.el.letter.innerHTML = html + '<p class="hint">(walk away to put it down)</p>';
+    this.el.letter.classList.add('show');
+    this.letterT = 14;
+    this.letterAt = this.game.player.pos.clone();
+  }
   powerBanner(title, desc, color = '#fff') {
     this.el['pb-title'].textContent = title;
     this.el['pb-title'].style.color = color;
@@ -124,6 +139,7 @@ export class Hud {
         return `<div class="perk" title="${esc(P2.name)}" style="color:${hex(P2.color)};border-color:${hex(P2.color)}">${P2.icon}</div>`;
       }).join('');
     });
+    if (this.letterT > 0 && ((this.letterT -= dt) <= 0 || P.pos.distanceTo(this.letterAt) > 4 || g.state !== 'playing')) { this.letterT = 0; this.el.letter.classList.remove('show'); }
     if (this.zoneT > 0 && (this.zoneT -= dt) <= 0) this.el['zone-banner'].classList.remove('show');
     if (this.powerT > 0 && (this.powerT -= dt) <= 0) this.el['power-banner'].classList.remove('show');
     // combo

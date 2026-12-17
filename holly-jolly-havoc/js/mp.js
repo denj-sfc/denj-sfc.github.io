@@ -266,6 +266,7 @@ export class Session {
         case 'pick': g.pickups.grant(ev[1], from); return;
         case 'ready': this.ready.add(from); return;
         case 'door': if (g.map.openDoor(ev[1], from)) this.event(['dopen', ev[1], from]); return;
+        case 'eq': g.quest.act(ev[1], ev[2], from); return;
         case 'power': if (!g.map.powered) { g.map.setPower(true, from); this.event(['pwr', from]); } return;
         case 'fix': { const w = g.world.windows[ev[1]]; if (w && w.boards < 5) g.map.setBoards(w, w.boards + 1, true); return; }
         case 'boxmove': if (g.map.box.state !== 'leaving') { const i = g.map.pickBoxSpot(); g.map.moveBox(i); this.event(['boxat', i]); } return;

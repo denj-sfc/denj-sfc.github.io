@@ -145,9 +145,11 @@ export class Waves {
 
   update(dt) {
     const g = this.game;
+    // the quest's final boss fight: the horde waits until it's over
+    const hold = g.quest?.holding;
     if (!this.active) {
       if (this.inter > 0) {
-        if (g.mp || (!g.modal && g.gifts.pendingT <= 0)) this.inter -= dt;
+        if (!hold && (g.mp || (!g.modal && g.gifts.pendingT <= 0))) this.inter -= dt;
         if (this.inter <= 0) this.startWave();
       }
       return;
@@ -170,7 +172,7 @@ export class Waves {
       }
     }
     this.spawnT -= dt;
-    if (this.queue.length && this.spawnT <= 0 && this.alive < this.p.maxAlive) {
+    if (!hold && this.queue.length && this.spawnT <= 0 && this.alive < this.p.maxAlive) {
       const gate = this.pickSpawn();
       const group = Math.min(this.queue.length, 1 + ((Math.random() * (this.wave > 4 ? 3 : 2)) | 0));
       for (let i = 0; i < group; i++) {

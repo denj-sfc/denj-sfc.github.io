@@ -306,6 +306,24 @@ function modelKrampus() {
   return { g, parts };
 }
 
+// the quest's final boss: Krampus's frame, frozen through
+function modelWraith() {
+  const m = modelKrampus();
+  const ice = new THREE.Color(0xcfeaff);
+  m.g.traverse((o) => {
+    if (!o.isMesh) return;
+    const c = o.material.clone();
+    if (c.isMeshBasicMaterial) c.color.setHex(0x8af0ff);
+    else {
+      c.color.lerp(ice, 0.7);
+      if (c.emissive) { c.emissive.setHex(0x2a6a9a); c.emissiveIntensity = 0.45; }
+      c.roughness = Math.min(c.roughness ?? 0.5, 0.35);
+    }
+    o.material = c;
+  });
+  return m;
+}
+
 // ------------------------------------------------------------------ roster
 export const TYPES = {
   frostling: { name: 'Frostling', hp: 60, speed: 3.4, radius: 0.55, dmg: 12, reach: 1.25, atkTime: 0.45, atkCd: 1.0, cookies: 60, score: 100, unlock: 1, cost: 1, weight: 10, model: () => modelSnowman('melee'), height: 2.4, gib: 0xf2f6ff, voice: 'growl', hits: [[0.52, 0.55], [1.22, 0.42], [1.88, 0.32, 1]] },
@@ -315,6 +333,7 @@ export const TYPES = {
   nutcracker: { name: 'Nutcracker Soldier', hp: 200, speed: 2.3, radius: 0.5, dmg: 18, reach: 1.3, atkTime: 0.5, atkCd: 1.2, cookies: 110, score: 300, unlock: 6, cost: 3, weight: 4, model: modelNutcracker, height: 3.2, gib: 0xc0182a, voice: 'growl', hits: [[0.55, 0.32], [1.4, 0.42], [2.12, 0.3, 1]] },
   reindeer: { name: 'Feral Reindeer', hp: 170, speed: 4.6, radius: 0.7, dmg: 26, reach: 1.5, atkTime: 0.35, atkCd: 1.0, cookies: 100, score: 280, unlock: 7, cost: 3, weight: 3, model: modelReindeer, height: 2.6, gib: 0x8a5a36, voice: 'snort', hits: [[1.25, 0.55], [1.25, 0.5, 0, 0.55], [1.25, 0.5, 0, -0.55], [2.05, 0.3, 1, 0.9]] },
   yeti: { name: 'The Abominable', hp: 2400, speed: 3.1, radius: 1.25, dmg: 30, reach: 2.6, atkTime: 0.6, atkCd: 1.4, cookies: 1000, score: 5000, boss: true, model: modelYeti, height: 4.2, gib: 0xe8f4ff, voice: 'roar', hits: [[0.6, 0.7], [1.6, 1.0], [2.75, 0.55, 1]] },
+  wraith: { name: 'The Frost Wraith', hp: 4000, speed: 4.6, radius: 1.0, dmg: 26, reach: 2.6, atkTime: 0.45, atkCd: 1.0, cookies: 3000, score: 20000, boss: true, quest: true, model: modelWraith, scale: 1.3, height: 3.8, gib: 0xbfe8ff, voice: 'laugh', hits: [[0.8, 0.5], [1.8, 0.85], [2.85, 0.4, 1]] },
   krampus: { name: 'Krampus', hp: 3000, speed: 5.0, radius: 0.85, dmg: 22, reach: 2.2, atkTime: 0.45, atkCd: 1.0, cookies: 1500, score: 8000, boss: true, model: modelKrampus, height: 3.8, gib: 0x3a2a22, voice: 'laugh', hits: [[0.8, 0.5], [1.8, 0.85], [2.85, 0.4, 1]] },
 };
 
@@ -460,6 +479,11 @@ export class Enemy {
 
   hurt(amount, info = {}) {
     if (this.dead) return 0;
+    // the Frost Wraith behind its ice shield: nothing gets through
+    if (this.key === 'wraith' && this.game.quest?.shieldUp) {
+      if (Math.random() < 0.3) this.game.fx.sparkle((info.point || this.center).clone(), 0x9adfff, 3, 2, 0.2);
+      return 0;
+    }
     // raw = already scaled by the attacking player's own bonuses (a remote player's hit)
     if (!info.raw) {
       if (info.weapon && info.weapon !== 'mimic') amount *= this.game.perkDamageMul(this);
@@ -805,7 +829,7 @@ export class Enemy {
         p.arms[0].rotation.z = p.arms[1].rotation.z = 0;
       }
       if (this.state === 'attack') { p.arms[1].rotation.x = -1.8; }
-    } else if (k === 'krampus') {
+    } else if (k === 'krampus' || k === 'wraith') {
       const s = Math.sin(w * 1.8) * amp;
       p.legs[0].rotation.x = s * 0.6; p.legs[1].rotation.x = -s * 0.6;
       p.body.position.y = Math.abs(s) * 0.1;
@@ -854,6 +878,9 @@ const EFX = {
       audio.play('roar', { pos: e.pos, vol: 1.5, pitch: 0.8 });
       g.hud.banner('THE ABOMINABLE IS ENRAGED!', 'Reinforcements incoming', 2.5);
       g.shake(0.6);
+    } else if (e.key === 'wraith') {
+      audio.play('laugh', { pos: e.pos, vol: 1.6, pitch: 0.8 });
+      g.hud.banner('THE WRAITH GROWS COLDER', 'It strikes faster now', 2.5, true);
     } else {
       audio.play('laugh', { pos: e.pos, vol: 1.6 });
       g.hud.banner('KRAMPUS IS FURIOUS!', 'He moves faster now', 2.5);
@@ -1087,6 +1114,33 @@ const AI = {
     } else if (dist > 9 && this.cd2 <= 0 && this.hasLos) {
       this.state = 'throw'; this.stateT = 0.8;
     }
+  },
+
+  // the Frost Wraith: Krampus's chains and teleports, the Abominable's ground slam,
+  // and (while its crystals stand) an ice shield and a stream of minions
+  wraith(dt, want, dist, P) {
+    const g = this.game;
+    this.slamCd = (this.slamCd ?? 4) - dt;
+    if (g.quest?.shieldUp) {
+      want.speed = 0; want.face = this.toP;
+      if (this.state !== 'move' && this.state !== 'attack') this.state = 'move';
+      if (this.state === 'attack') { AI.melee.call(this, dt, want, dist, P); return; }
+      if (this.cd2 <= 0) {
+        this.cd2 = 7;
+        this.emit('laugh');
+        g.waves.summon(Math.random() < 0.5 ? 'frostling' : 'ginger', 1 + g.playerCount(), this.pos);
+      }
+      if (this.meleeCheck(dist) && this.cd <= 0) { this.state = 'attack'; this.stateT = this.T.atkTime; }
+      return;
+    }
+    if (this.state === 'slam') { AI.yeti.call(this, dt, want, dist, P); return; }
+    if (this.state === 'move' && dist < 6 && this.slamCd <= 0) {
+      this.slamCd = this.enraged ? 5 : 7.5;
+      this.state = 'slam'; this.stateT = 1.1;
+      this.emit('slamWarn');
+      return;
+    }
+    AI.krampus.call(this, dt, want, dist, P);
   },
 
   krampus(dt, want, dist, P) {
