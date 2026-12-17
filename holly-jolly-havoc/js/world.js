@@ -7,6 +7,7 @@ import { mat, glowMat, tiledBox, scaleUV, mesh, makePresent, roundedBox, project
 import { flameMaterial, updateFlames } from './graphics.js';
 import { LightPool, POOL_SIZES } from './lightpool.js';
 import { shadowGroup, partsProxy, mergeParts, mergeChildren } from './merge.js';
+import { decorate } from './decor.js';
 import { ZONES, ZONE_KEYS, DOORS, WINDOWS, X_LINES, Z_LINES, BOUNDS, remap, DOOR_W, DOOR_H, WIN_W, WIN_SILL, WIN_TOP, BOARDS, isVertical, zoneCenter } from './layout.js';
 
 const OUT_H = 2.8;                    // outdoor wall height
@@ -838,7 +839,7 @@ export function buildWorld(scene, quality = 2) {
     // path from the factory door round to the post office
     flat(4, 15, -40, -57.5, cobble, 3.5);
     flat(25, 4, -29.5, -65, cobble, 3.5);
-    for (const [x, z, h] of [[-48, -55, 6.5], [-47, -76, 7], [-33, -77, 6], [-21, -76, 7.5], [-22, -54, 5.5], [-31, -56, 6], [-45, -70, 5], [-26, -71, 6.5], [-35, -71, 5.5]]) tree(x, z, h);
+    for (const [x, z, h] of [[-48, -55, 6.5], [-47, -76, 7], [-33, -77, 6], [-21, -76, 7.5], [-22, -54, 5.5], [-31, -56, 6], [-26, -71, 6.5], [-35, -71, 5.5]]) tree(x, z, h);
     const caneGeo = scaleUV(new THREE.CylinderGeometry(0.17, 0.19, 3.2, 20), 1, 3.2 / (Math.PI * 0.36));
     for (const [x, z, ry] of [[-36, -58, 0.3], [-44, -60, 2], [-28, -60, 4], [-31, -74, 1], [-41, -75, 5], [-20, -70, 3]]) {
       const g = new THREE.Group(); g.position.set(x, 0, z); g.rotation.y = ry; scene.add(g);
@@ -1028,6 +1029,9 @@ export function buildWorld(scene, quality = 2) {
     addCyl(x, z, 0.5, h);
   }
   buildNorth();
+  // props, wall detail and little scenes all over the village (decor.js)
+  const decor = decorate(scene, W, { bulbs, pointLight, signTexture, makeSack, buildStall });
+  W.decorSkipped = decor.skipped; W.decorTris = decor.tris;
 
   // ---------------------------------------------------------------- forest + mountains outside
   const houses = buildOutskirts(scene, W, rnd);
@@ -1043,7 +1047,7 @@ export function buildWorld(scene, quality = 2) {
   }
 
   // ---------------------------------------------------------------- instanced bulbs + icicles
-  const bulbGeo = new THREE.SphereGeometry(0.075, 8, 6);
+  const bulbGeo = new THREE.SphereGeometry(0.075, 6, 4);
   const bulbMesh = new THREE.InstancedMesh(bulbGeo, new THREE.MeshBasicMaterial({ toneMapped: false }), bulbs.length);
   const m4 = new THREE.Matrix4(), col = new THREE.Color();
   bulbs.forEach((b, i) => {
@@ -1080,6 +1084,7 @@ export function buildWorld(scene, quality = 2) {
       l.L.intensity = l.base * k;
     }
     updateFlames(time);
+    decor.update(dt, time);
     for (let i = 0; i < W.embers.length; i++) W.embers[i].emissiveIntensity = 1.7 + Math.sin(time * 3.1 + i) * 0.25 + Math.sin(time * 7.7 + i * 2) * 0.15;
     for (let i = 0; i < W.fires.length; i++) {
       const f = W.fires[i];

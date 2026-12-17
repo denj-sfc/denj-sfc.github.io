@@ -15,14 +15,30 @@ function prep(geo, matrix) {
 
 function bucketKey(m) { return m.material.uuid + (m.castShadow ? 'c' : '') + (m.receiveShadow ? 'r' : ''); }
 
+// a material whose shadow depends on its texture (cut-outs) casts as a whole mesh,
+// so its casting and non-casting parts must stay apart
+const ownShadow = (mt) => mt.alphaTest > 0 || !!mt.alphaMap;
+// for the world merge: casting and non-casting parts share a mesh, which remembers
+// which vertex ranges cast (see buildShadowProxy)
+function worldKey(m) { return m.material.uuid + (m.receiveShadow ? 'r' : '') + (ownShadow(m.material) || m.customDepthMaterial ? (m.castShadow ? 'c' : '') : ''); }
+
 function build(list, matrixOf) {
   const geos = list.map((m) => prep(m.geometry, matrixOf(m)));
   const merged = mergeGeometries(geos, false);
+  if (!merged) { for (const g of geos) g.dispose(); return null; }
+  // vertex ranges that came from meshes casting shadows
+  const castRanges = [];
+  let at = 0;
+  geos.forEach((g, i) => {
+    const n = g.attributes.position.count;
+    if (list[i].castShadow) { const last = castRanges[castRanges.length - 1]; if (last && last[0] + last[1] === at) last[1] += n; else castRanges.push([at, n]); }
+    at += n;
+  });
   for (const g of geos) g.dispose();
-  if (!merged) return null;
   merged.computeBoundingSphere();
   const out = new THREE.Mesh(merged, list[0].material);
-  out.castShadow = list[0].castShadow; out.receiveShadow = list[0].receiveShadow;
+  out.castShadow = castRanges.length > 0; out.receiveShadow = list[0].receiveShadow;
+  out.userData.castRanges = castRanges;
   out.renderOrder = list[0].renderOrder;
   return out;
 }
@@ -35,7 +51,7 @@ export function mergeWorld(root, isDynamic = () => false) {
     // hidden things (e.g. the mittens on wall-buy guns) stay as they are: merged, they'd be drawn
     if (isDynamic(o) || o.userData.dynamic || !o.visible) return;
     if (o.isMesh && !o.isInstancedMesh && !o.isSkinnedMesh && o.children.length === 0 && !Array.isArray(o.material)) {
-      const k = bucketKey(o);
+      const k = worldKey(o);
       if (!buckets.has(k)) buckets.set(k, []);
       buckets.get(k).push(o);
       return;
@@ -75,7 +91,8 @@ export function buildShadowProxy(group, meshes, cell = 24) {
     // which faces the shadow pass draws: three renders the back faces of one-sided materials
     const side = shadowSideOf(mt);
     const pos = m.geometry.attributes.position, a = pos.array, n = pos.count;
-    for (let i = 0; i + 2 < n; i += 3) {
+    // only the parts that came from casting meshes (see build)
+    for (const [r0, rn] of m.userData.castRanges || [[0, n]]) for (let i = r0; i + 2 < r0 + rn; i += 3) {
       const o = i * 3;
       const cx = (a[o] + a[o + 3] + a[o + 6]) / 3, cz = (a[o + 2] + a[o + 5] + a[o + 8]) / 3;
       const key = side + ':' + Math.floor(cx / cell) + ':' + Math.floor(cz / cell);
@@ -169,4 +186,28 @@ export function mergeChildren(root, keep = new Set()) {
       node.add(m);
     }
   }
+}
+
+// Bake everything below root (however deeply nested) into one mesh per material, in
+// root's own space: for things that move as a whole (a carousel, a toy train car) and
+// so can't join the world merge. Meshes in `keep` (and their subtrees) stay as they are.
+export function flattenGroup(root, keep = new Set()) {
+  root.updateMatrixWorld(true);
+  const inv = root.matrixWorld.clone().invert(), buckets = new Map(), rel = new THREE.Matrix4();
+  root.traverse((o) => {
+    if (o === root || !o.isMesh || o.isInstancedMesh || Array.isArray(o.material)) return;
+    for (let p = o; p && p !== root; p = p.parent) if (keep.has(p) || p.userData.dynamic) return;
+    const k = bucketKey(o);
+    if (!buckets.has(k)) buckets.set(k, []);
+    buckets.get(k).push(o);
+  });
+  for (const list of buckets.values()) {
+    const m = build(list, (x) => rel.multiplyMatrices(inv, x.matrixWorld));
+    if (!m) continue;
+    for (const x of list) x.parent.remove(x);
+    root.add(m);
+  }
+  const prune = (o) => { for (const c of [...o.children]) { prune(c); if ((c.type === 'Group' || c.type === 'Object3D') && c.children.length === 0) o.remove(c); } };
+  prune(root);
+  return root;
 }
