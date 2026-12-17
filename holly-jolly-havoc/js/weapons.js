@@ -7,13 +7,13 @@ import { audio } from './audio.js';
 import { SHAPE } from './effects.js';
 
 export const WEAPONS = {
-  pistol: { id: 'pistol', name: 'Peppermint Pistol', slot: 1, dmg: 26, rpm: 360, auto: false, mag: 12, reserve: Infinity, reload: 1.1, spread: 0.008, adsSpread: 0.0015, moveSpread: 0.02, bloom: 0.012, recoil: 0.018, kick: 0.05, headMul: 2.2, falloff: [30, 60, 0.6], sound: 'pistol', tracer: 0xffe0e0, adsFov: 0.82, flash: 0xffd0a0, price: 0, desc: 'Reliable peppermint sidearm. Never runs dry.' },
-  flurry: { id: 'flurry', name: 'Flurry SMG', slot: 2, dmg: 17, rpm: 880, auto: true, mag: 40, reserve: 200, maxReserve: 320, reload: 1.6, spread: 0.028, adsSpread: 0.01, moveSpread: 0.025, bloom: 0.004, recoil: 0.009, kick: 0.02, headMul: 1.8, falloff: [18, 40, 0.5], chill: 1.0, sound: 'smg', tracer: 0xdff4ff, adsFov: 0.8, flash: 0xc8f0ff, price: 600, desc: 'Hoses down packed snowballs. Hits chill enemies, slowing them.' },
-  bauble: { id: 'bauble', name: 'Bauble Blaster', slot: 3, dmg: 16, pellets: 10, rpm: 92, auto: true, mag: 6, reserve: 30, maxReserve: 54, reload: 0.48, shellReload: true, spread: 0.075, adsSpread: 0.055, moveSpread: 0.02, bloom: 0, recoil: 0.07, kick: 0.16, headMul: 1.5, falloff: [8, 26, 0.2], knock: 3.2, sound: 'shotgun', tracer: 0xffd070, adsFov: 0.88, flash: 0xffc060, price: 1100, desc: 'Ten glittering pellets per blast. Knocks foes back.' },
-  candle: { id: 'candle', name: 'Roman Candle', slot: 4, dmg: 210, splash: 4.8, projectile: 'rocket', speed: 38, rpm: 75, auto: false, mag: 4, reserve: 12, maxReserve: 24, reload: 2.1, spread: 0, adsSpread: 0, moveSpread: 0, bloom: 0, recoil: 0.06, kick: 0.2, headMul: 1, sound: 'launcher', adsFov: 0.85, flash: 0xffa040, price: 1900, desc: 'Festive fireworks with a big confetti boom. Rocket-jump with care.' },
-  icicle: { id: 'icicle', name: 'Icicle Lance', slot: 5, dmg: 260, pierce: true, rpm: 60, auto: false, mag: 5, reserve: 15, maxReserve: 30, reload: 2.3, spread: 0.0, adsSpread: 0, moveSpread: 0.035, bloom: 0, recoil: 0.09, kick: 0.22, headMul: 2.5, sound: 'rail', tracer: 0x80e8ff, adsFov: 0.32, scope: true, flash: 0x90f0ff, price: 2600, desc: 'Piercing beam of pure frost. Scope in with right-click.' },
+  pistol: { id: 'pistol', name: 'Peppermint Pistol', slot: 1, dmg: 26, rpm: 360, auto: false, mag: 12, reserve: Infinity, reload: 1.1, spread: 0.008, adsSpread: 0.001, moveSpread: 0.02, bloom: 0.012, bloomMax: 0.03, recoil: 0.018, kick: 0.07, headMul: 2.2, falloff: [30, 60, 0.6], sound: 'pistol', tracer: 0xffe0e0, adsFov: 0.82, flash: 0xffd0a0, price: 0, desc: 'Reliable peppermint sidearm. Never runs dry.' },
+  flurry: { id: 'flurry', name: 'Flurry SMG', slot: 2, dmg: 17, rpm: 880, auto: true, mag: 40, reserve: 200, maxReserve: 320, reload: 1.6, spread: 0.022, adsSpread: 0.008, moveSpread: 0.025, bloom: 0.004, bloomMax: 0.03, recoil: 0.009, kick: 0.026, headMul: 1.8, falloff: [18, 40, 0.5], chill: 1.0, sound: 'smg', tracer: 0xdff4ff, adsFov: 0.8, flash: 0xc8f0ff, price: 600, desc: 'Hoses down packed snowballs. Hits chill enemies, slowing them.' },
+  bauble: { id: 'bauble', name: 'Bauble Blaster', slot: 3, dmg: 18, pellets: 10, rpm: 92, auto: true, mag: 6, reserve: 30, maxReserve: 54, reload: 0.48, shellReload: true, spread: 0.075, adsSpread: 0.04, moveSpread: 0.02, bloom: 0, recoil: 0.07, kick: 0.16, headMul: 1.5, falloff: [9, 28, 0.25], knock: 3.6, sound: 'shotgun', tracer: 0xffd070, adsFov: 0.88, flash: 0xffc060, price: 1100, desc: 'Ten glittering pellets per blast. Knocks foes back.' },
+  candle: { id: 'candle', name: 'Roman Candle', slot: 4, dmg: 220, splash: 4.8, projectile: 'rocket', speed: 46, rpm: 75, auto: false, mag: 4, reserve: 12, maxReserve: 24, reload: 2.1, spread: 0, adsSpread: 0, moveSpread: 0, bloom: 0, recoil: 0.06, kick: 0.26, headMul: 1, sound: 'launcher', adsFov: 0.85, flash: 0xffa040, price: 1900, desc: 'Festive fireworks with a big confetti boom. Rocket-jump with care.' },
+  icicle: { id: 'icicle', name: 'Icicle Lance', slot: 5, dmg: 270, pierce: true, rpm: 60, auto: false, mag: 5, reserve: 15, maxReserve: 30, reload: 2.3, spread: 0.0, adsSpread: 0, moveSpread: 0.035, bloom: 0, recoil: 0.12, kick: 0.30, headMul: 2.5, sound: 'rail', tracer: 0x80e8ff, adsFov: 0.32, scope: true, flash: 0x90f0ff, price: 2600, desc: 'Piercing beam of pure frost. Scope in with right-click.' },
 };
-WEAPONS.rifle = { id: 'rifle', name: 'Nutcracker Rifle', slot: 6, dmg: 34, rpm: 600, auto: true, mag: 30, reserve: 150, maxReserve: 240, reload: 2.0, spread: 0.016, adsSpread: 0.003, moveSpread: 0.03, bloom: 0.006, recoil: 0.014, kick: 0.035, headMul: 2.0, falloff: [30, 60, 0.65], sound: 'rifle', tracer: 0xffe8c0, adsFov: 0.72, flash: 0xffd090, price: 1400, desc: 'Full-auto nutcracker carbine. Hits hard at range.' };
+WEAPONS.rifle = { id: 'rifle', name: 'Nutcracker Rifle', slot: 6, dmg: 34, rpm: 600, auto: true, mag: 30, reserve: 150, maxReserve: 240, reload: 2.0, spread: 0.016, adsSpread: 0.003, moveSpread: 0.03, bloom: 0.006, bloomMax: 0.03, recoil: 0.014, kick: 0.05, headMul: 2.0, falloff: [30, 60, 0.65], sound: 'rifle', tracer: 0xffe8c0, adsFov: 0.72, flash: 0xffd090, price: 1400, desc: 'Full-auto nutcracker carbine. Hits hard at range.' };
 WEAPONS.aurora = { id: 'aurora', name: 'Aurora Ray', slot: 7, dmg: 300, splash: 2.4, projectile: 'ray', speed: 70, rpm: 170, auto: false, mag: 20, reserve: 100, maxReserve: 160, reload: 2.4, spread: 0.004, adsSpread: 0, moveSpread: 0.01, bloom: 0, recoil: 0.03, kick: 0.08, headMul: 1, sound: 'ray', adsFov: 0.8, flash: 0x60ff90, price: 0, desc: 'Captured northern lights. Only the Mystery Present has one.' };
 export const WEAPON_ORDER = ['pistol', 'flurry', 'bauble', 'candle', 'icicle', 'rifle', 'aurora'];
 // what the Mystery Present hands out, and how often
@@ -35,7 +35,7 @@ export const WEAPON_LEVELS = {
   ] },
   flurry: { grow: 1.2, costs: [400, 700, 1050, 1500], steps: [
     { text: '+15 magazine', mod: { mag: 15 } },
-    { text: '30% tighter spread', mod: { spread: 0.7, adsSpread: 0.7, bloom: 0.7 } },
+    { text: '30% tighter spread', mod: { spread: 0.7, adsSpread: 0.7, bloom: 0.7, bloomMax: 0.7 } },
     { text: '+15% fire rate', mod: { rpm: 1.15 } },
     { text: 'Frostbite: chilled foes take +30% damage', mod: { frostbite: 1.3 }, sig: true },
   ] },
@@ -59,7 +59,7 @@ export const WEAPON_LEVELS = {
   ] },
   rifle: { steps: [
     { text: '+10 magazine', mod: { mag: 10 } },
-    { text: '30% less recoil and spread', mod: { recoil: 0.7, spread: 0.7, adsSpread: 0.7 } },
+    { text: '30% less recoil and spread', mod: { recoil: 0.7, spread: 0.7, adsSpread: 0.7, bloom: 0.7, bloomMax: 0.7 } },
     { text: '+20% fire rate', mod: { rpm: 1.2 } },
     { text: 'Splinter Rounds: shots pierce', mod: { pierce: true }, sig: true },
   ] },
@@ -71,6 +71,8 @@ export const WEAPON_LEVELS = {
   ] },
 };
 const ADDITIVE = new Set(['mag', 'pellets']);
+// share of each shot's recoil that stays in the player's aim instead of springing back
+const RECOIL_CLIMB = 0.45;
 function levelStats(id, lvl) {
   const L = WEAPON_LEVELS[id], w = { ...WEAPONS[id] };
   w.level = lvl;
@@ -361,7 +363,7 @@ export class Arsenal {
     for (const id of WEAPON_ORDER) this.level[id] = 1;
     this.cur = 'pistol'; this.pending = null;
     this.fireCd = 0; this.reloadT = 0; this.reloading = false; this.switchT = 0; this.meleeT = 0; this.meleeCd = 0; this.grenT = 0;
-    this.ads = 0; this.bloom = 0; this.recoil = 0; this.recoilYaw = 0; this.kick = 0; this.flashT = 0; this.buffer = 0;
+    this.ads = 0; this.bloom = 0; this.bloomHold = 0; this.recoil = 0; this.recoilYaw = 0; this.kick = 0; this.flashT = 0; this.buffer = 0;
     this.grenades = 2; this.maxGrenades = 4;
     this.tempPistol = false; this.drinkT = 0;
     for (const id of WEAPON_ORDER) this.applyCamo(id);
@@ -379,6 +381,20 @@ export class Arsenal {
     return s;
   }
   get def() { return this.stats(this.cur); }
+  // Current cone half-angle in radians. fire() and the HUD crosshair both read this,
+  // so the crosshair always shows the spread you'll actually get.
+  spreadNow() {
+    const w = this.def, P = this.game.player;
+    if (w.projectile) return 0; // rockets and rays fly straight to the aim point
+    const moveF = Math.min(1, Math.hypot(P.vel.x, P.vel.z) / 7);
+    let s = THREE.MathUtils.lerp(w.spread, w.adsSpread, this.ads)
+      + moveF * w.moveSpread * (1 - this.ads * 0.6)
+      + this.bloom * (1 - this.ads * 0.5) // aiming halves the spray penalty
+      + (P.onGround ? 0 : 0.03);
+    if (w.scope && this.ads < 0.9) s += 0.03;
+    if (P.crouching) s *= 0.75;
+    return s;
+  }
   levelUp(id) {
     if (this.level[id] >= MAX_WLEVEL) return;
     this.level[id]++;
@@ -491,7 +507,10 @@ export class Arsenal {
     const g = this.game, input = g.input, P = g.player;
     const w = this.def, vm = this.models[this.cur];
     this.fireCd -= dt; this.meleeCd -= dt; this.buffer -= dt;
-    this.bloom = Math.max(0, this.bloom - dt * 0.12);
+    // bloom holds while the trigger is held and only recovers once you ease off,
+    // so a long spray widens and short bursts or paced shots stay accurate
+    if (this.bloomHold > 0) this.bloomHold -= dt;
+    else this.bloom = Math.max(0, this.bloom - dt * 0.25);
     this.recoil *= Math.max(0, 1 - dt * 7); this.recoilYaw *= Math.max(0, 1 - dt * 7);
     this.kick *= Math.max(0, 1 - dt * 12);
 
@@ -563,11 +582,10 @@ export class Arsenal {
     _r.set(1, 0, 0).applyQuaternion(cam.quaternion);
     _u.set(0, 1, 0).applyQuaternion(cam.quaternion);
     const origin = cam.position.clone();
-    const moveF = Math.min(1, Math.hypot(P.vel.x, P.vel.z) / 7);
-    let spread = THREE.MathUtils.lerp(w.spread, w.adsSpread, this.ads) + moveF * w.moveSpread * (1 - this.ads * 0.6) + this.bloom + (P.onGround ? 0 : 0.03);
-    if (w.scope && this.ads < 0.9) spread += 0.03;
-    if (P.crouching) spread *= 0.75;
-    this.bloom = Math.min(0.06, this.bloom + w.bloom);
+    const spread = this.spreadNow();
+    this.bloom = Math.min(w.bloomMax ?? 0.06, this.bloom + w.bloom);
+    // recovery waits a little longer than the gap between shots, so held fire never recovers
+    this.bloomHold = Math.max(0.15, this.fireCd * 1.2);
     // world-space muzzle point for tracers (approximate gun position in front of camera)
     const muzzle = this.muzzleWorld();
     const dmgMul = g.damageMul();
@@ -644,8 +662,13 @@ export class Arsenal {
     }
     // feedback
     audio.play(w.sound, { pitch: 0.95 + Math.random() * 0.1 });
-    this.recoil += w.recoil * (1 - this.ads * 0.4);
-    this.recoilYaw += (Math.random() - 0.5) * w.recoil * 0.6;
+    // Part of each kick climbs your actual aim (pull down to control it); the rest is a
+    // camera punch that settles back on its own.
+    const rc = w.recoil * (1 - this.ads * 0.4) * (P.crouching ? 0.8 : 1);
+    P.pitch = Math.min(1.55, P.pitch + rc * RECOIL_CLIMB);
+    P.yaw += (Math.random() - 0.5) * rc * 0.25;
+    this.recoil += rc * (1 - RECOIL_CLIMB);
+    this.recoilYaw += (Math.random() - 0.5) * rc * 0.6;
     this.kick = Math.min(1.5, this.kick + w.kick * 4);
     this.flashT = 0.05;
     const vm = this.models[this.cur];

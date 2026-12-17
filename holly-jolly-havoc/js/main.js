@@ -5,6 +5,7 @@ import { Input } from './input.js';
 import { audio } from './audio.js';
 import { setupMultiplayer } from './lobby.js';
 import { Cheats } from './cheats.js';
+import { loadChronicleRecord, CHRONICLE_COUNT } from './chronicles.js';
 import { VERSION_LABEL, DATE } from './version.js';
 
 const $ = (id) => document.getElementById(id);
@@ -77,8 +78,10 @@ function refreshBest() {
   $('best').innerHTML = parts.length ? '★ Best · ' + parts.join(' · ') : '';
   try {
     const q = JSON.parse(localStorage.getItem('hjh-quest') || 'null');
-    if (q?.done) $('best').innerHTML += `<div class="quest">🔔 Silent Night complete${q.done > 1 ? ` ×${q.done}` : ''}${q.best ? ` · best ${Math.floor(q.best / 60)}:${String(q.best % 60).padStart(2, '0')}` : ''}</div>`;
+    if (q?.done) $('best').innerHTML += `<div class="quest">🔔 Silent Night complete${q.done > 1 ? ` ×${q.done}` : ''}${q.best ? ` · best ${Math.floor(q.best / 60)}:${String(q.best % 60).padStart(2, '0')}` : ''}${q.warm ? ` · 🧤 true ending${q.warm > 1 ? ` ×${q.warm}` : ''}` : ''}</div>`;
   } catch { /* ignore */ }
+  const c = loadChronicleRecord();
+  if (c.seen?.length) $('best').innerHTML += `<div class="quest">📖 Chronicles found: ${Math.min(c.seen.length, CHRONICLE_COUNT)}/${CHRONICLE_COUNT}${c.done ? ' · complete' : ''}</div>`;
 }
 
 let difficulty = settings.difficulty || 'naughty';
@@ -140,7 +143,7 @@ document.addEventListener('pointerlockchange', () => {
     $('btn-quit').textContent = game.mp ? 'Leave Game' : 'Quit to Menu';
     const gifts = game.gifts.summary();
     $('pause-gifts').textContent = gifts ? `Gifts: ${gifts}` : '';
-    $('pause-quest').innerHTML = game.quest.log();
+    $('pause-quest').innerHTML = game.quest.log() + game.chronicles.log();
     $('pause').classList.remove('hidden');
   }
 });

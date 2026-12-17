@@ -147,8 +147,8 @@ export class Hud {
     this.set('comboShow', showCombo, (v) => this.el.combo.classList.toggle('hidden', !v));
     this.set('combo', g.combo, (v) => { this.el['h-combo'].textContent = `x${g.comboMul().toFixed(1)} combo (${v})`; this.el.combo.classList.remove('pop'); void this.el.combo.offsetWidth; this.el.combo.classList.add('pop'); });
     if (showCombo) this.el['h-combo-fill'].style.width = Math.max(0, g.comboT / g.comboTime()) * 100 + '%';
-    // crosshair spread
-    const spread = Math.max(w.spread, 0.004) * (1 - A.ads * 0.7) + A.bloom + Math.min(1, Math.hypot(P.vel.x, P.vel.z) / 7) * w.moveSpread + (P.onGround ? 0 : 0.03);
+    // crosshair spread: the exact cone fire() uses
+    const spread = A.spreadNow();
     const gap = 5 + spread * (window.innerHeight / (2 * Math.tan((g.camera.fov * Math.PI) / 360)));
     const ch = this.el.crosshair.children;
     ch[0].style.top = -(gap + 9) + 'px'; ch[1].style.top = gap + 'px'; ch[2].style.left = -(gap + 9) + 'px'; ch[3].style.left = gap + 'px';

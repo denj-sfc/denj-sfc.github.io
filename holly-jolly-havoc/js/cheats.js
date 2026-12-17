@@ -28,6 +28,7 @@ const ACTIONS = [
   ['perks', '🥤', 'Every Perk'],
   ['doors', '🚪', 'Open Every Door + Power'],
   ['quest', '🔔', 'Next Quest Step'],
+  ['chron', '📖', 'Find Every Chronicle'],
   ['heal', '❤️', 'Refill Health, Armour & Ammo'],
   ['gift', '🎀', "Open a Santa's Gift"],
   ['sugar', '🍬', 'Sugar Rush'],
@@ -167,6 +168,7 @@ export class Cheats {
       case 'gift': if (!g.gifts.available.length) { msg = 'You already have every gift'; break; } this.close(false); g.gifts.show(); return;
       case 'sugar': case 'naughty': this.close(); g.activatePower(a); return;
       case 'quest': msg = this.questStep(); break;
+      case 'chron': g.chronicles.findAll(); msg = 'Every Chronicle read'; break;
       case 'killall': msg = `${this.killAll()} enemies flattened`; break;
       case 'next': {
         const W = g.waves;

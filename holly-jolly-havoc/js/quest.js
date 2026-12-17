@@ -14,6 +14,13 @@
 //     breaks once its three crystals are shot
 //  6  reward: every perk (kept for good) and fully forged weapons for everyone
 //
+// Hidden path, "Warm Hands" (optional, any time from the lanterns until the star
+// is placed): a child's red mittens are frozen into the pond's edge. Pry them out
+// (hold E), hang them by the Woodcutter's Lodge fire to dry, take them back, and
+// carry them to the tree with the star. The Wraith then shields only once, and its
+// defeat gives the true ending: an extra Santa's Gift, armour and more cookies.
+// The Frostmere Chronicles (chronicles.js) hint at it.
+//
 // The host owns the quest state; clients send what they did ('eq' events) and
 // mirror the state the host sends with the map state. Effects come from diffing
 // old and new state, so the host and every client play them the same way.
@@ -27,6 +34,7 @@ import { MAX_WLEVEL } from './weapons.js';
 
 export const ST = { LETTER: 0, BELLS: 1, LANTERNS: 2, FORGE: 3, STAR: 4, BOSS: 5, DONE: 6 };
 const F_CHAPEL = 1, F_POND = 2, F_OVEN = 4, F_SHOT = 8, F_ICE = 16;
+const F_MITT = 32, F_HUNG = 64, F_WARM = 128, F_GIFT = 256;   // the hidden "Warm Hands" path
 
 const LETTER = { x: -2.5, z: 2.4 };                  // on the tree's plinth
 const CHAPEL_BELL = new THREE.Vector3(31, 5.3, -24);  // hanging in the chapel rafters
@@ -40,6 +48,11 @@ const SOUL_R = 7.5;           // kills this close to a lantern feed it
 const FORGE_TIME = 15;
 const OVEN_TIME = 2.6;
 const PHASES = [0.66, 0.33];  // health fractions where the Wraith shields up
+const MITTENS = { x: -26, z: 3.6 };                  // frozen into the ice near the pond's south edge
+const HEARTH = { x: -17, z: 14.6 };                  // in front of the lodge fireplace
+const TREE_MITTENS = new THREE.Vector3(2.4, 0.5, 2.6); // tucked on the plinth beside the letter
+const PRY_TIME = 3;
+const DRY_TIME = 20;
 
 const LETTER_TEXT = `<p>Dear Santa,</p>
 <p>The great star of Frostmere has gone cold, and something old and hungry sleeps under the snow.
@@ -53,7 +66,7 @@ If anyone finds this, please finish what I couldn't.</p>
 <p>Hang them by the Forge and let them ring. After that, the lanterns will be hungry…</p>
 <p class="sig">A very naughty elf</p>`;
 
-const fresh = () => ({ st: 0, f: 0, hung: 0, souls: [0, 0, 0], need: 12, forge: -1, car: '', drop: null, sh: 0, cr: 0, ph: 0, time: 0 });
+const fresh = () => ({ st: 0, f: 0, hung: 0, souls: [0, 0, 0], need: 12, forge: -1, car: '', drop: null, sh: 0, cr: 0, ph: 0, time: 0, dry: -1 });
 const bits = (n) => (n & 1) + ((n >> 1) & 1) + ((n >> 2) & 1);
 const fmtTime = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 
@@ -64,6 +77,19 @@ function bellGeo() {
     pts.push(new THREE.Vector2(0.08 + 0.18 * Math.pow(t, 1.6) + (t > 0.85 ? (t - 0.85) * 0.6 : 0), 0.42 - t * 0.42));
   }
   return new THREE.LatheGeometry(pts, 18);
+}
+function makeMittens() {
+  const g = new THREE.Group();
+  const red = mat('knit', { color: 0xc0182a }), white = mat('knit', { color: 0xf4f0e8 });
+  for (const e of [-1, 1]) {
+    const m = new THREE.Group();
+    const palm = mesh(new THREE.BoxGeometry(0.15, 0.2, 0.07), red); palm.position.y = 0.1; m.add(palm);
+    const thumb = mesh(new THREE.BoxGeometry(0.05, 0.09, 0.06), red); thumb.position.set(e * 0.09, 0.08, 0); thumb.rotation.z = -e * 0.4; m.add(thumb);
+    const cuff = mesh(new THREE.BoxGeometry(0.17, 0.06, 0.08), white); cuff.position.y = -0.02; m.add(cuff);
+    m.position.x = e * 0.12; m.rotation.z = e * 0.15;
+    g.add(m);
+  }
+  return g;
 }
 function starGeo() {
   const s = new THREE.Shape();
@@ -185,7 +211,23 @@ export class Quest {
     this.forgeSpot = F;
     add({ x: F.use.x, z: F.use.z, pri: 0.2, active: () => this.s.st === ST.FORGE, describe: () => this.forgePrompt() });
     // the tree: anywhere around the plinth
-    add({ x: 0, z: 0, r: TREE_R, pri: 1, active: () => this.s.st === ST.STAR && this.s.car === this.me(), dist: (P) => Math.hypot(P.pos.x, P.pos.z), describe: () => ({ text: 'Return the Frozen Star to the great tree', act: () => this.send('place') }) });
+    add({ x: 0, z: 0, r: TREE_R, pri: 1, active: () => this.s.st === ST.STAR && this.s.car === this.me(), dist: (P) => Math.hypot(P.pos.x, P.pos.z), describe: () => ({ text: 'Return the Frozen Star to the great tree', sub: this.s.f & F_WARM ? 'The warm mittens go with it' : this.s.f & F_MITT ? 'The mittens by the fire aren’t ready…' : '', act: () => this.send('place') }) });
+
+    // hidden path: the child's mittens, frozen at the pond's edge
+    this.mittIce = this.dyn(new THREE.Group());
+    const mi = mesh(new THREE.BoxGeometry(0.7, 0.45, 0.6), new THREE.MeshStandardMaterial({ color: 0xbfe6ff, roughness: 0.08, metalness: 0.1, transparent: true, opacity: 0.6, emissive: 0x204060, emissiveIntensity: 0.25 }));
+    mi.position.y = 0.2; this.mittIce.add(mi);
+    const fm = makeMittens(); fm.rotation.x = -Math.PI / 2; fm.position.y = 0.18; this.mittIce.add(fm);
+    this.mittIce.position.set(MITTENS.x, 0, MITTENS.z); this.mittIce.rotation.y = 0.6;
+    this.pryT = 0; this.pryHurtT = 0;
+    add({ x: MITTENS.x, z: MITTENS.z, r: 1.6, active: () => this.mittensOut() && !(this.s.f & F_MITT), describe: (dt, input) => this.pryPrompt(dt, input) });
+    // drying by the lodge fire
+    this.mantelMitts = this.dyn(makeMittens());
+    this.mantelMitts.position.set(-15.2, 1.72, 13.72);
+    add({ x: HEARTH.x, z: HEARTH.z, r: 1.8, active: () => (this.s.f & F_MITT) && !(this.s.f & F_WARM) && this.s.st < ST.BOSS, describe: () => this.hearthPrompt() });
+    // given to the tree
+    this.treeMitts = this.dyn(makeMittens());
+    this.treeMitts.position.copy(TREE_MITTENS); this.treeMitts.rotation.y = -0.6;
 
     // the Wraith's ice crystals and shield
     const crM = new THREE.MeshStandardMaterial({ color: 0xc8f0ff, emissive: 0x40b0ff, emissiveIntensity: 1.4, roughness: 0.05, metalness: 0.2, transparent: true, opacity: 0.9 });
@@ -208,6 +250,7 @@ export class Quest {
   get holding() { return this.s.st === ST.BOSS; }
   get shieldUp() { return this.s.st === ST.BOSS && !!this.s.sh; }
   bellsOut() { return this.s.st >= ST.BELLS && this.game.map.powered; }
+  mittensOut(s = this.s) { return s.st >= ST.LANTERNS && s.st < ST.BOSS; }
   carried() { return bits(this.s.f & 7) - this.s.hung; }
   name(id) { return !id || id === this.me() ? 'You' : this.game.mp?.name(id) || 'Someone'; }
   boss() { return this.game.enemies.list.find((e) => e.key === 'wraith' && !e.dead); }
@@ -215,7 +258,7 @@ export class Quest {
   reset() {
     this.s = fresh();
     this.t0 = 0; this.bossT = 0; this.bossSpawned = false;
-    this.ovenT = 0; this.joinedAt = this.game.time;
+    this.ovenT = 0; this.pryT = 0; this.joinedAt = this.game.time;
     for (const w of this.wisps) this.scene.remove(w.s);
     this.wisps = [];
     this.timers = [];
@@ -255,7 +298,10 @@ export class Quest {
       case 'forge': if (s.st !== ST.FORGE || s.forge >= 0 || !powered) return; s.forge = FORGE_TIME; break;
       case 'take': if (s.st !== ST.FORGE || s.forge !== 0) return; s.st = ST.STAR; s.car = by; s.forge = -1; break;
       case 'grab': if (s.st !== ST.STAR || !s.drop) return; s.car = by; s.drop = null; break;
-      case 'place': if (s.st !== ST.STAR || s.car !== by) return; s.st = ST.BOSS; s.car = ''; this.bossT = 4; this.bossSpawned = false; break;
+      case 'place': if (s.st !== ST.STAR || s.car !== by) return; s.st = ST.BOSS; s.car = ''; if (s.f & F_WARM) s.f |= F_GIFT; this.bossT = 4; this.bossSpawned = false; break;
+      case 'pry': if (!this.mittensOut(s) || s.f & F_MITT) return; s.f |= F_MITT; break;
+      case 'dry': if (!(s.f & F_MITT) || s.f & F_HUNG || s.st >= ST.BOSS) return; s.f |= F_HUNG; s.dry = DRY_TIME; break;
+      case 'warm': if (!(s.f & F_HUNG) || s.f & F_WARM || s.dry !== 0 || s.st >= ST.BOSS) return; s.f |= F_WARM; s.dry = -1; break;
       case 'crystal': {
         if (!s.sh || !(s.cr & (1 << arg))) return;
         s.cr &= ~(1 << arg);
@@ -331,6 +377,26 @@ export class Quest {
       if (this.ovenT >= OVEN_TIME) { this.ovenT = 0; this.send('oven'); }
     } else { this.ovenT = 0; this.ovenBurnT = 0; }
     return { text: this.ovenT > 0 ? `Reaching in… ${Math.round((this.ovenT / OVEN_TIME) * 100)}%` : 'Hold <kbd>E</kbd> to reach into the oven', sub: 'Something silver glints in the fire. It looks hot.', hold: true };
+  }
+  pryPrompt(dt, input) {
+    const g = this.game, P = g.player;
+    if (input.down.has('KeyE')) {
+      this.pryT += dt;
+      this.pryHurtT -= dt;
+      if (this.pryHurtT <= 0) {
+        this.pryHurtT = 0.8;
+        if (P.hp > 12) P.hurt(4, new THREE.Vector3(MITTENS.x, 0, MITTENS.z));
+        g.fx.burst(new THREE.Vector3(MITTENS.x, 0.4, MITTENS.z), { count: 6, color: 0xd8f2ff, speed: 2, size: 0.15, life: 0.5 });
+      }
+      if (this.pryT >= PRY_TIME) { this.pryT = 0; this.send('pry'); }
+    } else { this.pryT = 0; this.pryHurtT = 0; }
+    return { text: this.pryT > 0 ? `Prying them loose… ${Math.round((this.pryT / PRY_TIME) * 100)}%` : 'Hold <kbd>E</kbd> to pry the mittens out of the ice', sub: 'A pair of tiny red mittens, frozen solid. Your fingers go numb.', hold: true };
+  }
+  hearthPrompt() {
+    const s = this.s;
+    if (!(s.f & F_HUNG)) return { text: 'Hang the frozen mittens by the fire', sub: 'They need to thaw out', act: () => this.send('dry') };
+    if (s.dry > 0) return { text: `The mittens are drying… ${Math.ceil(s.dry)}` };
+    return { text: 'Take the warm mittens', sub: 'Something warm to give', act: () => this.send('warm') };
   }
   framePrompt() {
     const n = this.carried(), s = this.s;
@@ -417,6 +483,19 @@ export class Quest {
       }
     }
 
+    // hidden path: the mittens
+    this.mittIce.visible = this.mittensOut(s) && !(s.f & F_MITT);
+    this.mantelMitts.visible = !!(s.f & F_HUNG) && !(s.f & F_WARM) && s.st < ST.BOSS;
+    this.treeMitts.visible = !!(s.f & F_GIFT) && s.st < ST.DONE;
+    if (fxOn) {
+      const gained = s.f & ~old.f;
+      if (gained & F_MITT) { audio.play('crystal', { pos: this.mittIce.position }); g.fx.sparkle(this.mittIce.position.clone().setY(0.4), 0xffd0d0, 12, 2, 0.25); hud.toast(`🧤 ${who === 'You' ? 'You pried' : who + ' pried'} a pair of tiny red mittens out of the ice`, 'power', '#ffb0b0'); }
+      if (gained & F_HUNG) { audio.play('pickup'); hud.toast('🧤 The mittens are drying by the lodge fire', 'power', '#ffb0b0'); }
+      if (s.dry === 0 && old.dry > 0) { audio.play('quest'); hud.toast('🧤 The mittens by the fire are warm and dry', 'power', '#ffb0b0'); }
+      if (gained & F_WARM) { audio.play('pickup'); hud.toast(`🧤 ${who === 'You' ? 'You took' : who + ' took'} the warm mittens. Bring them with the star`, 'power', '#ffb0b0'); }
+      if (gained & F_GIFT) { audio.play('silverBell', { pitch: 1.4 }); g.fx.sparkle(TREE_MITTENS.clone(), 0xffe0a0, 16, 2, 0.3); hud.toast('🧤 The warm mittens are tucked beside the tree', 'power', '#ffb0b0'); }
+    }
+
     // the star
     if (s.forge > 0 && old.forge < 0 && fxOn) { audio.play('forge'); hud.toast('✦ The Star Forge roars', 'power', '#9adfff'); }
     if (s.forge === 0 && old.forge > 0 && fxOn) { audio.play('quest'); hud.toast('⭐ The Frozen Star is ready', 'power', '#9adfff'); }
@@ -462,9 +541,19 @@ export class Quest {
       this.starFly = { t: 0, from: this.starPos.clone() };
       audio.play('powerOn');
       hud.banner('The star blazes on the great tree…', 'Something answers it', 3.5);
-      this.later(3.6, () => { if (this.s.st === ST.BOSS) { audio.play('boss', { vol: 1.4 }); hud.banner('THE FROST WRAITH DESCENDS', 'End this, once and for all', 3.5, true); g.shake(0.8); } });
+      this.later(3.6, () => { if (this.s.st === ST.BOSS) { audio.play('boss', { vol: 1.4 }); hud.banner('THE FROST WRAITH DESCENDS', this.s.f & F_GIFT ? 'It falters when it sees the little mittens…' : 'End this, once and for all', 3.5, true); g.shake(0.8); } });
     } else if (s.st === ST.DONE) {
-      this.later(2.6, () => this.reward(s));
+      if (s.f & F_GIFT) {
+        // the true ending: the Wraith remembers
+        this.later(0.8, () => {
+          hud.banner('The Wraith remembers…', 'It takes the little mittens, and melts into warm light', 3.4);
+          const top = new THREE.Vector3(0, 6, 0);
+          g.fx.burst(top, { count: 90, color: 0xffd890, speed: 8, size: 0.3, life: 1.8, glow: true, gravity: -1 });
+          g.fx.sparkle(TREE_MITTENS.clone(), 0xffe0a0, 30, 4, 0.4);
+          audio.play('powerOn');
+        });
+        this.later(4.4, () => this.reward(s));
+      } else this.later(2.6, () => this.reward(s));
     }
   }
 
@@ -472,7 +561,8 @@ export class Quest {
   reward(s) {
     const g = this.game, P = g.player, A = g.arsenal;
     audio.play('bellPeal');
-    g.hud.banner('SILENT NIGHT', `Frostmere is saved${s.time ? ` (quest time ${fmtTime(s.time)})` : ''}. Santa's Blessing: every perk, for good, and fully forged weapons.`, 7);
+    const warm = !!(s.f & F_GIFT);
+    g.hud.banner(warm ? 'SILENT NIGHT · HOLY NIGHT' : 'SILENT NIGHT', `Frostmere is saved${s.time ? ` (quest time ${fmtTime(s.time)})` : ''}. Santa's Blessing: every perk, for good, and fully forged weapons${warm ? ', plus a gift from a grateful ghost' : ''}.`, 7);
     g.perks.blessed = true;
     for (const k of PERK_KEYS) g.perks.owned.add(k);
     g.recalcMaxHp();
@@ -481,9 +571,16 @@ export class Quest {
     A.grenades = A.maxGrenades;
     g.cookies += 5000;
     this.fireworks = 7;
+    if (warm) {
+      g.cookies += 5000;
+      P.armor = P.maxArmor;
+      this.fireworks = 12;
+      this.later(7.5, () => { const G = g.gifts; if (g.state === 'playing' && !G.open && G.pendingT <= 0 && !g.modal && G.available.length) G.show(); });
+    }
     try {
       const rec = JSON.parse(localStorage.getItem('hjh-quest') || '{}');
       rec.done = (rec.done || 0) + 1;
+      if (warm) rec.warm = (rec.warm || 0) + 1;
       if (s.time && (!rec.best || s.time < rec.best)) rec.best = s.time;
       localStorage.setItem('hjh-quest', JSON.stringify(rec));
     } catch { /* ignore */ }
@@ -515,7 +612,12 @@ export class Quest {
     for (let i = this.timers.length - 1; i >= 0; i--) { const T = this.timers[i]; if ((T.t -= dt) <= 0) { this.timers.splice(i, 1); T.fn(); } }
     // host: forge timer, the star carrier, the Wraith
     if (this.auth && g.state === 'playing') this.hostUpdate(dt);
-    else if (s.forge > 0) s.forge = Math.max(0.01, s.forge - dt);
+    else {
+      if (s.forge > 0) s.forge = Math.max(0.01, s.forge - dt);
+      if (s.dry > 0) s.dry = Math.max(0.01, s.dry - dt);
+    }
+    // steam rising off the drying mittens
+    if (s.dry > 0 && Math.random() < dt * 6) g.fx.burst(this.mantelMitts.position.clone(), { count: 1, color: 0xffffff, speed: 0.6, size: 0.18, life: 1.2, gravity: -1.5 });
 
     // chapel bell: sways, then drops when shot
     if (!(s.f & F_SHOT)) {
@@ -644,6 +746,10 @@ export class Quest {
       s.forge -= dt;
       if (s.forge <= 0) this.commit({ ...s, forge: 0 });
     }
+    if (s.dry > 0) {
+      s.dry -= dt;
+      if (s.dry <= 0) this.commit({ ...s, dry: 0 });
+    }
     // the carrier went down or left: the star falls where they were
     if (s.st === ST.STAR && s.car && !s.drop) {
       let drop = null;
@@ -661,7 +767,7 @@ export class Quest {
         if (this.bossT <= 0) this.spawnBoss();
       } else {
         const b = this.boss();
-        if (b && !s.sh && s.ph < PHASES.length && b.hp / b.maxHp < PHASES[s.ph]) {
+        if (b && !s.sh && s.ph < (s.f & F_GIFT ? 1 : PHASES.length) && b.hp / b.maxHp < PHASES[s.ph]) {
           this.commit({ ...s, sh: 1, cr: 7, ph: s.ph + 1 });
           g.waves.summon('frostling', 2 + g.playerCount(), b.pos);
         }
@@ -686,15 +792,16 @@ export class Quest {
   // ------------------------------------------------------------ online
   netState() {
     const s = this.s;
-    return [s.st, s.f, s.hung, s.souls, s.need, s.forge < 0 ? -1 : Math.round(s.forge * 10) / 10, s.car, s.drop || 0, s.sh, s.cr, s.ph, s.time];
+    return [s.st, s.f, s.hung, s.souls, s.need, s.forge < 0 ? -1 : Math.round(s.forge * 10) / 10, s.car, s.drop || 0, s.sh, s.cr, s.ph, s.time, s.dry < 0 ? -1 : Math.round(s.dry * 10) / 10];
   }
   applyNet(q) {
     if (!Array.isArray(q)) return;
-    const [st, f, hung, souls, need, forge, car, drop, sh, cr, ph, time] = q;
-    const n = { st, f, hung, souls: [...souls], need, forge, car, drop: drop || null, sh, cr, ph, time };
+    const [st, f, hung, souls, need, forge, car, drop, sh, cr, ph, time, dry = -1] = q;
+    const n = { st, f, hung, souls: [...souls], need, forge, car, drop: drop || null, sh, cr, ph, time, dry };
     const o = this.s;
-    if (o.st === n.st && o.f === n.f && o.hung === n.hung && o.souls.join() === n.souls.join() && o.car === n.car && String(o.drop) === String(n.drop) && o.sh === n.sh && o.cr === n.cr && (o.forge < 0) === (n.forge < 0) && (o.forge === 0) === (n.forge === 0)) {
+    if (o.st === n.st && o.f === n.f && o.hung === n.hung && o.souls.join() === n.souls.join() && o.car === n.car && String(o.drop) === String(n.drop) && o.sh === n.sh && o.cr === n.cr && (o.forge < 0) === (n.forge < 0) && (o.forge === 0) === (n.forge === 0) && (o.dry < 0) === (n.dry < 0) && (o.dry === 0) === (n.dry === 0)) {
       if (n.forge > 0) o.forge = n.forge;
+      if (n.dry > 0) o.dry = n.dry;
       return;
     }
     this.s = n;
@@ -713,6 +820,10 @@ export class Quest {
     if (s.st >= ST.LANTERNS) out.push(row(s.st > ST.LANTERNS, `Feed the soul lanterns (${s.souls.map((v) => Math.min(v, s.need)).join(' · ')} of ${s.need})`));
     if (s.st >= ST.FORGE) out.push(row(s.st > ST.FORGE, 'Forge the Frozen Star'));
     if (s.st >= ST.STAR) out.push(row(s.st > ST.STAR, 'Return it to the great tree'));
+    if (s.f & F_MITT) {
+      out.push(row(!!(s.f & F_WARM), `Warm the child's mittens by the lodge fire${s.dry > 0 ? ` (${Math.ceil(s.dry)}s)` : ''}`));
+      out.push(row(!!(s.f & F_GIFT), 'Give them to the great tree with the star'));
+    }
     if (s.st >= ST.BOSS) out.push(row(s.st > ST.BOSS, 'Defeat the Frost Wraith'));
     if (s.st >= ST.DONE) out.push(`<li class="done">★ Quest complete${s.time ? ` in ${fmtTime(s.time)}` : ''}!</li>`);
     else out.push('<li class="unk">• ???</li>');

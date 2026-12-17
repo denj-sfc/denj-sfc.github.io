@@ -20,6 +20,7 @@ import { Hud } from './hud.js';
 import { MapState } from './zones.js';
 import { Perks } from './perks.js';
 import { Quest } from './quest.js';
+import { Chronicles } from './chronicles.js';
 import { Gifts, giftWave } from './gifts.js';
 import { TYPES } from './enemies.js';
 import { audio } from './audio.js';
@@ -88,6 +89,7 @@ export class Game {
     // stations (perk machines, wall-buys…) are part of the static scenery, so build them before merging
     this.map = new MapState(this);
     this.quest = new Quest(this);
+    this.chronicles = new Chronicles(this);
     this.mergeStats = mergeWorld(this.scene, (o) => o === this.camera);
     // image-based lighting, glittering snow and a living aurora
     const envMap = buildEnvironment(renderer);
@@ -244,6 +246,7 @@ export class Game {
     this.gifts.reset();
     this.perks.reset();
     this.hud.reset();
+    this.chronicles.reset();
     this.waveDrops = 0;
     this.score = 0; this.cookies = 500; this.combo = 0; this.comboT = 0; this.bestCombo = 0;
     this.powers = { sugar: 0, naughty: 0, cookies: 0 };
@@ -580,6 +583,7 @@ export class Game {
           if (this.waves.bosses.some((b) => !b.dead)) this.navBig.update(dt, pts.length ? pts : [this.player.pos]);
         }
         this.map.update(dt);
+        this.chronicles.update(dt);
         this.enemies.update(dt);
         this.projectiles.update(dt);
         this.pickups.update(dt);

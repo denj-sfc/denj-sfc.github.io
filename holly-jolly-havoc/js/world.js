@@ -833,14 +833,36 @@ export function buildWorld(scene, quality = 2) {
 
 // ------------------------------------------------------------------ pine tree model
 const pineGeoCache = new Map();
+const PINE_SEGS = 28; // even, so the rim alternates branch tip / notch
+// Breaks a tier's perfectly circular rim into branch tips: every other rim vertex pushes out by
+// `out` and sags by `drop`, fading to nothing at the apex. Only ever pushes outward, so
+// ornaments and lights placed on the plain cone surface never end up floating in a notch.
+function branchRim(geo, height, out, drop) {
+  const p = geo.attributes.position;
+  for (let v = 0; v < p.count; v++) {
+    const x = p.getX(v), y = p.getY(v), z = p.getZ(v);
+    const k = 0.5 - y / height; // 1 at the rim, 0 at the apex
+    const rad = Math.hypot(x, z);
+    if (rad < 1e-5 || k <= 0) continue;
+    const tip = 0.5 + 0.5 * Math.cos(Math.atan2(z, x) * PINE_SEGS / 2);
+    const s = 1 + (out * k * k * tip) / rad;
+    p.setXYZ(v, x * s, y - drop * k * k * tip, z * s);
+  }
+  geo.computeVertexNormals();
+  return geo;
+}
 export function makePineTree(h = 6, { ornaments = false } = {}) {
   const g = new THREE.Group();
-  const trunk = mesh(new THREE.CylinderGeometry(h * 0.04, h * 0.06, h * 0.25, 8), mat('bark'));
+  const trunk = mesh(new THREE.CylinderGeometry(h * 0.04, h * 0.06, h * 0.25, 12), mat('bark'));
   trunk.position.y = h * 0.12;
   g.add(trunk);
-  const pine = mat('pine', { roughness: 0.95, side: THREE.DoubleSide });
+  const pine = mat('pine', { roughness: 0.95 });
   const snow = mat('snow', { roughness: 0.95, side: THREE.DoubleSide });
-  const pineUnder = mat('pine', { color: 0x4a6a50, roughness: 1 });
+  // Everything seen from under or inside a tier (its underside, and the inner face of its cone)
+  // uses one shaded-bough look. If the inner face shared the lit outer material, it showed up
+  // from below as a bright band between tiers.
+  const pineUnder = mat('pine', { color: 0x6f8f72, roughness: 1, side: THREE.DoubleSide });
+  const pineInner = mat('pine', { color: 0x6f8f72, roughness: 1, side: THREE.BackSide });
   const layers = 5;
   const L = [];
   for (let i = 0; i < layers; i++) { const t = i / layers; L.push({ r: h * 0.36 * (1 - t * 0.75), lh: h * 0.32, base: h * 0.18 + t * h * 0.62 }); }
@@ -851,19 +873,28 @@ export function makePineTree(h = 6, { ornaments = false } = {}) {
     const t = i / layers;
     const r = h * 0.36 * (1 - t * 0.75), lh = h * 0.32;
     const key = `${r.toFixed(2)}_${lh.toFixed(2)}`;
-    if (!pineGeoCache.has(key)) pineGeoCache.set(key, scaleUV(new THREE.ConeGeometry(r, lh, 14, 1, true), 3, 1));
+    const droop = lh * 0.06;
+    if (!pineGeoCache.has(key)) pineGeoCache.set(key, scaleUV(branchRim(new THREE.ConeGeometry(r, lh, PINE_SEGS, 3, true), lh, r * 0.1, droop), 3, 1));
     const cone = mesh(pineGeoCache.get(key), pine);
     cone.position.y = h * 0.18 + t * h * 0.62 + lh / 2;
     cone.rotation.y = i;
     g.add(cone);
-    // close each layer underneath so you don't see up inside the hollow cones from below
-    const ukey = `u${r.toFixed(2)}`;
-    if (!pineGeoCache.has(ukey)) { const d = new THREE.CircleGeometry(r, 14); d.rotateX(Math.PI / 2); pineGeoCache.set(ukey, d); }
-    const under = mesh(pineGeoCache.get(ukey), pineUnder);
-    under.position.y = cone.position.y - lh / 2 + 0.01;
+    const inner = mesh(cone.geometry, pineInner, { cast: false });
+    inner.position.copy(cone.position); inner.rotation.y = i;
+    g.add(inner);
+    // Close each tier from below with a shallow cone rising to the trunk, not a flat disc, so from
+    // underneath it looks like boughs sloping up rather than a ceiling. Same rim as the tier above.
+    const ud = lh * 0.35, ukey = `u${key}`;
+    if (!pineGeoCache.has(ukey)) pineGeoCache.set(ukey, scaleUV(branchRim(new THREE.ConeGeometry(r, ud, PINE_SEGS, 2, true), ud, r * 0.1, droop), 3, 1));
+    const under = mesh(pineGeoCache.get(ukey), pineUnder, { cast: false });
+    under.position.y = cone.position.y - lh / 2 + ud / 2 + 0.01;
+    under.rotation.y = i;
     g.add(under);
-    const cap = mesh(new THREE.ConeGeometry(r * 0.45, lh * 0.3, 14, 1, true), snow);
-    cap.position.y = cone.position.y + lh * 0.36;
+    // snow cap on the same slope as the tier, a touch proud of it, covering the top 30%
+    const ckey = `c${key}`;
+    if (!pineGeoCache.has(ckey)) pineGeoCache.set(ckey, new THREE.ConeGeometry(r * 0.3 * 1.1, lh * 0.3 * 1.05, PINE_SEGS, 1, true));
+    const cap = mesh(pineGeoCache.get(ckey), snow);
+    cap.position.y = cone.position.y + lh / 2 - lh * 0.3 * 1.05 / 2 + lh * 0.02;
     g.add(cap);
   }
   if (ornaments) {
@@ -918,7 +949,7 @@ function buildForest(scene, W, rnd) {
   for (let i = 0; i < 4; i++) {
     const t = i / 4, r = 0.36 * (1 - t * 0.75), lh = 0.34;
     const g = scaleUV(new THREE.ConeGeometry(r, lh, 9, 1, true), 3, 1); g.translate(0, 0.18 + t * 0.62 + lh / 2, 0); layerGeos.push(g);
-    const c = new THREE.ConeGeometry(r * 0.45, lh * 0.3, 9, 1, true); c.translate(0, 0.18 + t * 0.62 + lh / 2 + lh * 0.36, 0); capGeos.push(c);
+    const c = new THREE.ConeGeometry(r * 0.33, lh * 0.315, 9, 1, true); c.translate(0, 0.18 + t * 0.62 + lh - lh * 0.1575 + lh * 0.02, 0); capGeos.push(c);
   }
   const mk = (geo, material) => {
     const im = new THREE.InstancedMesh(geo, material, spots.length);
