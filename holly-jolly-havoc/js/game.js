@@ -549,9 +549,11 @@ export class Game {
     this.time += dt;
     const input = this.input;
     if (this.state === 'menu') {
-      // slow orbit of the square as a menu backdrop
+      // slow orbit of the square as a menu backdrop. The radius passes over the
+      // corner buildings, whose roofs peak near 13 (chimneys ~15 further out), so
+      // stay above them.
       const a = this.time * 0.05;
-      this.camera.position.set(Math.cos(a) * 26, 9 + Math.sin(this.time * 0.2) * 1.5, Math.sin(a) * 26);
+      this.camera.position.set(Math.cos(a) * 26, 17 + Math.sin(this.time * 0.2) * 1.2, Math.sin(a) * 26);
       this.camera.lookAt(0, 5, 0);
       this.arsenal.root.visible = false;
     } else {
