@@ -1,8 +1,8 @@
 # Texture credits
 
 The photo-scanned surface textures in this folder come from [Poly Haven](https://polyhaven.com)
-and are released under **CC0** (public domain). They were resized, recompressed and, for
-`roof` and `crate`, composited for the game.
+and are released under **CC0** (public domain). They were resized and recompressed; `roof` and
+`crate` were composited, `checker` was recoloured and `straw` was colour-graded for the game.
 
 | File | Source | Author(s) |
 |---|---|---|
@@ -16,8 +16,11 @@ and are released under **CC0** (public domain). They were resized, recompressed 
 | crate | built from [weathered_planks](https://polyhaven.com/a/weathered_planks) | Dario Barresi, Dimitrios Savva |
 | walnut (gun stocks) | [dark_wood](https://polyhaven.com/a/dark_wood) | Dimitrios Savva, Dario Barresi, Rico Cilliers |
 | rock (boulders) | [rock_boulder_dry](https://polyhaven.com/a/rock_boulder_dry) | Dimitrios Savva, Rico Cilliers |
+| checker (bakery floor) | [floor_tiles_06](https://polyhaven.com/a/floor_tiles_06), recoloured red and cream | Rob Tuytel |
+| straw (hay bales) | [thatch_roof_angled](https://polyhaven.com/a/thatch_roof_angled), graded golden | Rob Tuytel, Dimitrios Savva |
 
 Each texture has a colour map (`name.jpg`), an OpenGL normal map (`name_n.jpg`) and a
 roughness map (`name_r.jpg`). All other textures in the game are generated in code
 (`js/textures.js`), most of them (metal, gun steel, brass, enamel, grip polymer, wool,
-felt, fur, candy, ice, pine) with their own normal and roughness maps as well.
+felt, fur, candy, ice, pine, gingerbread, marble, bale ends) with their own normal and
+roughness maps as well.

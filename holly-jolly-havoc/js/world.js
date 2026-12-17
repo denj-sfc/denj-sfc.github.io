@@ -3,7 +3,8 @@
 // tears open, four indoor buildings and the great tree in the Town Square.
 import * as THREE from 'three';
 import { TX, mulberry32 } from './textures.js';
-import { mat, glowMat, tiledBox, scaleUV, mesh, makePresent } from './materials.js';
+import { mat, glowMat, tiledBox, scaleUV, mesh, makePresent, roundedBox, projectUV } from './materials.js';
+import { flameMaterial, updateFlames } from './graphics.js';
 import { ZONES, ZONE_KEYS, DOORS, WINDOWS, LINES, EDGE, DOOR_W, DOOR_H, WIN_W, BOARDS, isVertical, zoneCenter } from './layout.js';
 
 export const ARENA = EDGE;            // outer wall line
@@ -135,7 +136,26 @@ export function buildWorld(scene, quality = 2) {
   }
 
   const plankMat = mat('planks', { color: 0xc29a6a, roughness: 0.8 });
-  const hay = mat(null, { color: 0xd8b860, roughness: 1 });
+  const hay = mat('straw', { roughness: 1 });
+  const hayEnd = mat('straw_end', { roughness: 1 });
+  const twine = mat(null, { color: 0x6a4e2e, roughness: 0.9 });
+  // A round bale: straw wound round the circumference (the photo's strands run along v,
+  // so the side's UVs are swapped and scaled to its 0.54 m tile) with spiral ends.
+  const STRAW_TILE = 0.54;
+  const roundBale = (r, len) => {
+    const geo = new THREE.CylinderGeometry(r, r, len, 20, 1);
+    const uv = geo.attributes.uv, sideVerts = 21 * 2;
+    for (let i = 0; i < sideVerts; i++) { const u = uv.getX(i), v = uv.getY(i); uv.setXY(i, v * len / STRAW_TILE, u * Math.PI * 2 * r / STRAW_TILE); }
+    const m = new THREE.Mesh(geo, [hay, hayEnd, hayEnd]); m.castShadow = m.receiveShadow = true;
+    return m;
+  };
+  // a square bale: soft edges and two bands of twine
+  const squareBale = (w, h, d) => {
+    const g = new THREE.Group();
+    g.add(mesh(projectUV(roundedBox(w, h, d, 0.07), STRAW_TILE), hay));
+    for (const e of [-1, 1]) { const t = mesh(new THREE.BoxGeometry(0.03, h + 0.012, d + 0.012), twine, { cast: false }); t.position.x = e * w * 0.25; g.add(t); }
+    return g;
+  };
   const pointLight = (x, y, z, color, intensity, range, { flicker = 0, power = false } = {}) => {
     const L = new THREE.PointLight(color, intensity, range, 1.6);
     L.position.set(x, y, z);
@@ -152,9 +172,59 @@ export function buildWorld(scene, quality = 2) {
     bulb.position.set(x, y - 0.12, z); scene.add(bulb);
   };
 
+  // A fire set in a real opening: the block is built around a sooty recess holding an
+  // ember bed, a few logs and flickering tongues of flame. In its own frame the front
+  // faces +z; rotY turns it to face the room. ow × oh is the opening, oy its sill height.
+  const sootM = mat('brick', { color: 0x30241e, roughness: 1 });
+  const barkM = mat('bark', { color: 0x8a7a6a });
+  const charM = mat(null, { color: 0x1c120c, roughness: 1 });
+  W.embers = [];
+  function hearth({ x, z, rotY = 0, w, h, d, ow, oh, oy = 0, depth, body, tile = 1.5 }) {
+    const g = new THREE.Group(); g.position.set(x, 0, z); g.rotation.y = rotY; scene.add(g);
+    const zf = d / 2, zr = zf - depth, cz = (zf + zr) / 2, side = (w - ow) / 2;
+    const o = { tile, collide: false, parent: g };
+    addBox(w, h, d - depth, 0, 0, (zr - d / 2) / 2, body, o);
+    for (const e of [-1, 1]) addBox(side, h, depth, e * (ow + side) / 2, 0, cz, body, o);
+    if (oy > 0) addBox(ow, oy, depth, 0, 0, cz, body, o);
+    addBox(ow, h - oy - oh, depth, 0, oy + oh, cz, body, o);
+    // soot-blackened lining
+    const lin = (gw, gh, px, py, pz, rx, ry) => { const m = mesh(scaleUV(new THREE.PlaneGeometry(gw, gh), gw / tile, gh / tile), sootM, { cast: false }); m.position.set(px, py, pz); m.rotation.set(rx, ry, 0); g.add(m); };
+    lin(ow, oh, 0, oy + oh / 2, zr + 0.004, 0, 0);
+    for (const e of [-1, 1]) lin(depth, oh, e * (ow / 2 - 0.004), oy + oh / 2, cz, 0, -e * Math.PI / 2);
+    lin(ow, depth, 0, oy + oh - 0.004, cz, Math.PI / 2, 0);
+    lin(ow, depth, 0, oy + 0.004, cz, -Math.PI / 2, 0);
+    // glowing ember bed
+    const emberM = new THREE.MeshStandardMaterial({ map: TX.embers, emissiveMap: TX.embers_e, emissive: 0xffffff, emissiveIntensity: 2, roughness: 1 });
+    W.embers.push(emberM);
+    const bed = mesh(new THREE.PlaneGeometry(ow * 0.8, depth * 0.7), emberM, { cast: false });
+    bed.rotation.x = -Math.PI / 2; bed.position.set(0, oy + 0.012, cz); g.add(bed);
+    // logs, charred at the ends
+    const lr = Math.min(0.08, oh * 0.08);
+    const log = (len, px, py, pz, ry, rz = 0) => {
+      const m = new THREE.Mesh(new THREE.CylinderGeometry(lr, lr * 1.1, len, 10), [barkM, charM, charM]);
+      m.castShadow = true; m.rotation.set(0, ry, Math.PI / 2 + rz); m.position.set(px, py, pz); g.add(m);
+    };
+    log(ow * 0.7, 0, oy + lr, cz - depth * 0.12, 0.12);
+    log(ow * 0.62, 0.05, oy + lr, cz + depth * 0.15, -0.1);
+    log(ow * 0.55, -0.05, oy + lr * 2.6, cz, 0.5, 0.1);
+    // tongues of flame: crossed pairs of planes, each with its own flicker
+    const n = Math.max(3, Math.round(ow / 0.32)), fw = ow * 0.42, fh = oh * 0.82;
+    for (let i = 0; i < n; i++) {
+      const fx = (i / (n - 1) - 0.5) * ow * 0.62, s = 0.75 + ((i * 37) % 10) / 20;
+      const geo = new THREE.PlaneGeometry(fw * s, fh * s); geo.translate(0, fh * s / 2, 0);
+      for (const a of [-0.55, 0.55]) {
+        const f = new THREE.Mesh(geo, flameMaterial(i * 0.37 + (a > 0 ? 0.5 : 0), 1.5));
+        f.position.set(fx, oy + lr, cz + (a > 0 ? 0.03 : -0.03)); f.rotation.y = a; f.renderOrder = 5;
+        f.userData.dynamic = true; g.add(f);
+      }
+    }
+    return g;
+  }
+
   // ---------------------------------------------------------------- walls between zones
   const stone = mat('stone', { roughness: 0.9 });
-  const candy = mat('candy', { roughness: 0.35 });
+  // glossy boiled sugar: a clear lacquer coat over the stripes
+  const candy = mat('candy', { roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.08 });
   const wood = mat('planks', { roughness: 0.85 });
   const darkWood = mat('planks', { roughness: 0.8, color: 0x8a6448 });
   const zoneWall = (k) => mat(ZONES[k].wall, { roughness: 0.9, ...(ZONES[k].wall === 'planks' ? { color: 0xd8a878 } : {}) });
@@ -328,14 +398,9 @@ export function buildWorld(scene, quality = 2) {
     W.windows[def.i] = win;
   }
 
+  // polished red and cream marble tiles (a scanned checkered floor, recoloured)
   function checkerMat() {
-    const c = document.createElement('canvas'); c.width = c.height = 256;
-    const x = c.getContext('2d');
-    for (let j = 0; j < 4; j++) for (let i = 0; i < 4; i++) { x.fillStyle = (i + j) % 2 ? '#f3e7e2' : '#c84a5a'; x.fillRect(i * 64, j * 64, 64, 64); }
-    x.globalAlpha = 0.08;
-    for (let i = 0; i < 400; i++) { x.fillStyle = Math.random() < 0.5 ? '#000' : '#fff'; x.fillRect(Math.random() * 256, Math.random() * 256, 2, 2); }
-    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8;
-    return new THREE.MeshStandardMaterial({ map: t, roughness: 0.35, metalness: 0.05, polygonOffset: true, polygonOffsetFactor: -2 });
+    return mat('checker', { roughness: 0.4, polygonOffset: true, polygonOffsetFactor: -2 });
   }
 
   const INTERIORS = {
@@ -422,12 +487,11 @@ export function buildWorld(scene, quality = 2) {
       addBox(3.0, Z.ceil - 2.7, 0.3, -28, 2.7, 24.5, logs, { tile: 2.4, collide: false });
       // fireplace with a crackling fire
       const fs = mat('stone', { color: 0xb0a898 });
-      addBox(3, 2.2, 1.0, -17, 0, 12.9, fs, { tile: 1.5 });
+      hearth({ x: -17, z: 12.9, w: 3, h: 2.2, d: 1.0, ow: 1.5, oh: 1.1, oy: 0.12, depth: 0.6, body: fs });
+      addCollider(-17, 0, 12.9, 3, 2.2, 1.0);
       addBox(1.8, Z.ceil - 2.2, 0.8, -17, 2.2, 12.8, fs, { tile: 1.5, collide: false });
-      const hole = mesh(new THREE.PlaneGeometry(1.5, 1.1), mat(null, { color: 0x140806, roughness: 1 }));
-      hole.position.set(-17, 0.65, 13.42); scene.add(hole);
-      const fireM = new THREE.MeshBasicMaterial({ color: 0xff8a30, toneMapped: false, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false });
-      for (let i = 0; i < 3; i++) { const f = mesh(new THREE.ConeGeometry(0.22, 0.7, 6), fireM, { cast: false }); f.position.set(-17.4 + i * 0.4, 0.45, 13.3); f.userData.dynamic = true; scene.add(f); W.fires.push(f); }
+      // stone hearth slab in front of the opening
+      addBox(3.4, 0.1, 0.7, -17, 0, 13.75, mat('stone', { color: 0x9a948a }), { tile: 1.5, collide: false });
       addBox(3.3, 0.2, 1.3, -17, 2.2, 13.0, darkWood, { collide: false });
       for (let i = 0; i < 4; i++) { const sk = mesh(new THREE.BoxGeometry(0.3, 0.45, 0.06), mat('knit', { color: [0xc0182a, 0x1d8a44, 0xffffff, 0xc0182a][i] })); sk.position.set(-18.2 + i * 0.8, 1.95, 13.7); scene.add(sk); }
       pointLight(-17, 1.2, 14.4, 0xff9040, 22, 16, { flicker: 0.35 });
@@ -436,7 +500,8 @@ export function buildWorld(scene, quality = 2) {
       for (const e of [-1, 1]) addBox(2.4, 0.45, 0.4, -21, 0, 18.5 + e * 0.95, darkWood, { tile: 1.2 });
       const rug = mesh(new THREE.CircleGeometry(2.4, 32), mat('knit', { color: 0xb02a2a, polygonOffset: true, polygonOffsetFactor: -4 }), { cast: false });
       rug.rotation.x = -Math.PI / 2; rug.position.set(-17, 0.02, 17); scene.add(rug);
-      for (const bx of [-31, -25.2]) {
+      // bunks along the back wall, west of the window, leaving the east end for the sweater rack
+      for (const bx of [-34.1, -31]) {
         addBox(2.2, 0.5, 1.0, bx, 0, 35, darkWood, { tile: 1.2 });
         addBox(2.2, 0.2, 1.0, bx, 1.6, 35, darkWood, { collide: false });
         for (const y of [0.5, 1.8]) { const m = mesh(new THREE.BoxGeometry(2.0, 0.18, 0.85), mat('felt', { color: y < 1 ? 0x2a5aa0 : 0x1d7a44 })); m.position.set(bx, y + 0.09, 35); scene.add(m); }
@@ -452,17 +517,23 @@ export function buildWorld(scene, quality = 2) {
     bakery(Z) {
       // oven
       const ob = mat('brick', { color: 0xd09070 });
-      addBox(3.2, 2.4, 1.3, 25, 0, 35.2, ob, { tile: 1.5 });
-      const mouthM = new THREE.MeshBasicMaterial({ color: 0xff7a20, toneMapped: false });
-      const mouth = new THREE.Mesh(new THREE.PlaneGeometry(1.6, 0.8), mouthM); mouth.position.set(25, 0.95, 34.53); mouth.rotation.y = Math.PI; scene.add(mouth);
-      W.fires.push(mouth);
+      hearth({ x: 25, z: 35.2, rotY: Math.PI, w: 3.2, h: 2.4, d: 1.3, ow: 1.6, oh: 0.8, oy: 0.55, depth: 0.7, body: ob });
+      addCollider(25, 0, 35.2, 3.2, 2.4, 1.3);
+      // iron lintel over the mouth
+      const lintel = mesh(roundedBox(1.9, 0.1, 0.08, 0.02), mat('gunmetal', { metalness: 0.6, roughness: 0.5 }));
+      lintel.position.set(25, 1.42, 34.52); scene.add(lintel);
       pointLight(25, 1.1, 33.6, 0xff8030, 18, 12, { flicker: 0.25 });
       // counters with cakes
-      const counterM = mat(null, { color: 0xf2e6d8, roughness: 0.4 });
-      addBox(9, 1.0, 1.1, 20.5, 0, 21, mat('ginger'), { tile: 1.5 });
-      addBox(9.2, 0.08, 1.25, 20.5, 1.0, 21, counterM, { collide: false });
-      addBox(1.1, 1.0, 6, 28.5, 0, 24.5, mat('ginger'), { tile: 1.5 });
-      addBox(1.25, 0.08, 6.2, 28.5, 1.0, 24.5, counterM, { collide: false });
+      // varnished walnut cabinets under polished marble tops
+      const counterM = mat('marble', { roughness: 0.22, clearcoat: 0.6, clearcoatRoughness: 0.1 });
+      const cabinetM = mat('walnut', { roughness: 0.6, clearcoat: 0.3, clearcoatRoughness: 0.3 });
+      addBox(9, 1.0, 1.1, 20.5, 0, 21, cabinetM, { tile: 2 });
+      addBox(9.2, 0.08, 1.25, 20.5, 1.0, 21, counterM, { collide: false, tile: 1.6 });
+      addBox(1.1, 1.0, 6, 28.5, 0, 24.5, cabinetM, { tile: 2 });
+      addBox(1.25, 0.08, 6.2, 28.5, 1.0, 24.5, counterM, { collide: false, tile: 1.6 });
+      // a kick plinth along the floor
+      addBox(9.02, 0.1, 1.0, 20.5, 0, 21.04, mat('walnut', { color: 0x6a5040 }), { collide: false, tile: 2 });
+      addBox(1.0, 0.1, 6.02, 28.54, 0, 24.5, mat('walnut', { color: 0x6a5040 }), { collide: false, tile: 2 });
       const icing = [0xffffff, 0xff9ad0, 0x9ad8ff, 0xfff0a0];
       for (let i = 0; i < 6; i++) {
         const cake = mesh(new THREE.CylinderGeometry(0.32, 0.32, 0.36, 18), mat(null, { color: icing[i % 4], roughness: 0.35 }));
@@ -477,7 +548,8 @@ export function buildWorld(scene, quality = 2) {
       }
       for (let i = 0; i < 4; i++) { const sack = mesh(new THREE.SphereGeometry(0.45, 12, 8), mat('felt', { color: 0xe8dcc8 })); sack.scale.set(1, 1.3, 0.8); sack.position.set(33.6, 0.55, 33.5 - i * 0.95); scene.add(sack); }
       W.addCollider(33.6, 0, 32.1, 1.0, 1.2, 4);
-      for (const [px, pz] of [[18, 29], [31, 29]]) { const cane = mesh(new THREE.CylinderGeometry(0.3, 0.3, Z.ceil, 14), candy); cane.position.set(px, Z.ceil / 2, pz); scene.add(cane); addCyl(px, pz, 0.32, Z.ceil); }
+      // stripes at 45°: UVs stretched to the pillar's real height-to-girth ratio
+      for (const [px, pz] of [[18, 29], [31, 29]]) { const cane = mesh(scaleUV(new THREE.CylinderGeometry(0.3, 0.3, Z.ceil, 32), 1, Z.ceil / (Math.PI * 0.6)), candy); cane.position.set(px, Z.ceil / 2, pz); scene.add(cane); addCyl(px, pz, 0.32, Z.ceil); }
       hangLamp(21, 4.4, 26, 0xffe0b0); hangLamp(28, 4.4, 17, 0xffe0b0);
       pointLight(23, 4, 23, 0xffd8b0, 22, 22);
     },
@@ -633,7 +705,7 @@ export function buildWorld(scene, quality = 2) {
   buildStables(18, 9.5);
   buildSleigh(27.5, -4, -0.3);
   for (const [hx, hz] of [[30, 4], [31.2, 4.3], [17, -4], [22, -7]]) {
-    const h = mesh(new THREE.CylinderGeometry(0.6, 0.6, 1.1, 14), hay);
+    const h = roundBale(0.6, 1.1);
     h.rotation.z = Math.PI / 2; h.rotation.y = rnd(); h.position.set(hx, 0.6, hz); scene.add(h);
     addCyl(hx, hz, 0.65, 1.2);
   }
@@ -725,7 +797,7 @@ export function buildWorld(scene, quality = 2) {
     const roof = mesh(new THREE.BoxGeometry(W3 + 0.8, 0.15, D + 1.2), mat('roof', { color: 0x5a3a2a }));
     roof.position.set(x, 2.7, z - 0.2); roof.rotation.x = -0.18; scene.add(roof);
     for (let i = 0; i < 3; i++) {
-      const hb = mesh(new THREE.BoxGeometry(1.4, 0.6, 0.8), hay); hb.position.set(x - W3 / 3 + i * (W3 / 3), 0.3, z + 0.6); scene.add(hb);
+      const hb = squareBale(1.4, 0.6, 0.8); hb.position.set(x - W3 / 3 + i * (W3 / 3), 0.3, z + 0.6); scene.add(hb);
       const plate = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 0.4), new THREE.MeshBasicMaterial({ map: signTexture(['DASHER', 'PRANCER', 'COMET'][i], '', { w: 256, h: 96 }), toneMapped: false }));
       plate.position.set(x - W3 / 3 + i * (W3 / 3), 2.2, z - D / 2 + 0.05); plate.rotation.y = Math.PI; scene.add(plate);
       plate.rotation.y = 0;
@@ -811,6 +883,8 @@ export function buildWorld(scene, quality = 2) {
       if (l.flicker) k *= 1 - l.flicker * (0.5 + 0.5 * Math.sin(time * 11 + l.seed) * Math.sin(time * 7.3 + l.seed * 2));
       l.L.intensity = l.base * k;
     }
+    updateFlames(time);
+    for (let i = 0; i < W.embers.length; i++) W.embers[i].emissiveIntensity = 1.7 + Math.sin(time * 3.1 + i) * 0.25 + Math.sin(time * 7.7 + i * 2) * 0.15;
     for (let i = 0; i < W.fires.length; i++) {
       const f = W.fires[i];
       if (f.isMesh && f.geometry.type === 'ConeGeometry') f.scale.set(1, 0.8 + Math.sin(time * 13 + i * 2) * 0.25, 1);
@@ -851,6 +925,57 @@ function branchRim(geo, height, out, drop) {
   geo.computeVertexNormals();
   return geo;
 }
+// A bough card: a strip with its base at the origin reaching out along +x, bending down
+// towards the tip, faced up (+y). One shared geometry, scaled per instance.
+let boughGeo = null;
+function bough() {
+  if (boughGeo) return boughGeo;
+  const g = new THREE.PlaneGeometry(1, 1, 1, 4); // x across, y along (0..1 after the shift)
+  g.translate(0, 0.5, 0);
+  const p = g.attributes.position;
+  for (let i = 0; i < p.count; i++) {
+    const across = p.getX(i), t = p.getY(i);
+    p.setXYZ(i, t, -0.1 * t * t, across * (1 - t * 0.3));
+  }
+  g.computeVertexNormals();
+  return (boughGeo = g);
+}
+let boughMat = null;
+function boughMaterial() {
+  return boughMat || (boughMat = new THREE.MeshStandardMaterial({
+    map: TX.pine_card, color: 0xb8c8b8, roughness: 0.95, side: THREE.DoubleSide, alphaTest: 0.35, alphaToCoverage: true,
+  }));
+}
+// Rings of boughs over each tier, so the silhouette is made of branches instead of a cone.
+// Each card lies along the cone's surface, from a little way up the slope to just past
+// the point it covers, tilted slightly flatter than the slope so its tip lifts clear.
+function addBoughs(g, L, h, seed) {
+  if (!TX.pine_card) return;
+  const rnd = mulberry32(seed), list = [];
+  for (const l of L) {
+    const slant = Math.hypot(l.r, l.lh), slope = Math.atan2(l.lh, l.r), width = slant * 0.4;
+    for (const f of [0.35, 0.65, 0.95]) {
+      const fs = Math.max(0.05, f - 0.42), fe = f + 0.1;
+      const r0 = l.r * fs * 0.8, y0 = l.base + l.lh * (1 - fs);
+      const count = Math.max(5, Math.ceil((Math.PI * 2 * l.r * f) / (width * 0.55)));
+      for (let k = 0; k < count; k++) {
+        const az = (k + rnd() * 0.6) / count * Math.PI * 2;
+        list.push({ az, x: Math.cos(az) * r0, y: y0, z: Math.sin(az) * r0, len: (fe - fs) * slant * (0.9 + rnd() * 0.2), w: width * (0.85 + rnd() * 0.3), tilt: slope * (0.86 + rnd() * 0.08), roll: (rnd() - 0.5) * 0.4 });
+      }
+    }
+  }
+  const inst = new THREE.InstancedMesh(bough(), boughMaterial(), list.length);
+  const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), sc = new THREE.Vector3(), ps = new THREE.Vector3();
+  list.forEach((b, i) => {
+    // yaw to face outward, pitch down along the slope, a little roll
+    e.set(b.roll, -b.az, -b.tilt, 'YZX'); q.setFromEuler(e);
+    sc.set(b.len, b.len, b.w); ps.set(b.x, b.y, b.z);
+    inst.setMatrixAt(i, m4.compose(ps, q, sc));
+  });
+  inst.castShadow = true; inst.receiveShadow = true;
+  g.add(inst);
+}
+
 export function makePineTree(h = 6, { ornaments = false } = {}) {
   const g = new THREE.Group();
   const trunk = mesh(new THREE.CylinderGeometry(h * 0.04, h * 0.06, h * 0.25, 12), mat('bark'));
@@ -897,6 +1022,7 @@ export function makePineTree(h = 6, { ornaments = false } = {}) {
     cap.position.y = cone.position.y + lh / 2 - lh * 0.3 * 1.05 / 2 + lh * 0.02;
     g.add(cap);
   }
+  addBoughs(g, L, h, Math.round(h * 100));
   if (ornaments) {
     const colors = [0xd01828, 0xf2c34d, 0x2060e0, 0xe8e8f0, 0x18a050, 0xe040b0];
     const geo = new THREE.SphereGeometry(h * 0.013, 12, 8);
@@ -907,7 +1033,7 @@ export function makePineTree(h = 6, { ornaments = false } = {}) {
     for (let i = 0; i < count; i++) {
       const a = rnd() * Math.PI * 2;
       const y = L[0].base + 0.3 + rnd() * (g.userData.top * 0.9 - L[0].base - 0.3);
-      const r = radiusAt(y) + h * 0.008;
+      const r = radiusAt(y) + h * 0.03; // out among the boughs
       m4.makeTranslation(Math.cos(a) * r, y - h * 0.012, Math.sin(a) * r);
       inst.setMatrixAt(i, m4);
       inst.setColorAt(i, c.setHex(colors[i % colors.length]));

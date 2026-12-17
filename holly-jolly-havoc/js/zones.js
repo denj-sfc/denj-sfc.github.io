@@ -6,7 +6,7 @@ import * as THREE from 'three';
 import { ZONES, ZONE_KEYS, DOORS, GROUND, PERK_SPOTS, WALL_BUYS, BOX_SPOTS, POWER_SPOT, FORGE_SPOT, SWEATER_SPOT, BOMBS_SPOT, BOARDS, zoneAt } from './layout.js';
 import { PERKS, PERK_KEYS, PERK_LIMIT } from './perks.js';
 import { WEAPONS, WEAPON_ORDER, worldGun, MAX_WLEVEL, FORGE_COSTS, BOX_WEIGHTS } from './weapons.js';
-import { mat, glowMat, mesh, makePresent, tiledBox } from './materials.js';
+import { mat, glowMat, mesh, makePresent, tiledBox, roundedBox, projectUV } from './materials.js';
 import { signTexture } from './world.js';
 import { TX } from './textures.js';
 import { audio } from './audio.js';
@@ -58,21 +58,36 @@ export class MapState {
 
   // ------------------------------------------------------------ builders
   buildPerks() {
-    const trim = mat('gold', { metalness: 0.8, roughness: 0.3 });
-    const dark = mat(null, { color: 0x1a1a22, roughness: 0.5 });
+    // vending machines: a lacquered steel cabinet with rounded edges, chrome trim, the
+    // sign lit behind a glass front and a dark dispenser recess
+    const trim = mat('gold', { metalness: 0.9, roughness: 0.28 });
+    const chrome = mat('metal', { color: 0xf0f2f6, metalness: 1, roughness: 0.18 });
+    const dark = mat('polymer', { color: 0x16161c, roughness: 0.7 });
+    const glass = new THREE.MeshPhysicalMaterial({ color: 0xffffff, transparent: true, opacity: 0.04, roughness: 0.03, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.02, depthWrite: false });
     for (const k of PERK_KEYS) {
       const P = PERKS[k], spot = PERK_SPOTS[k];
       const g = this.placed(spot);
-      const body = mat(null, { color: new THREE.Color(P.color).multiplyScalar(0.75), roughness: 0.4, metalness: 0.25 });
+      const body = mat('paint', { color: new THREE.Color(P.color).multiplyScalar(0.8).getHex(), metalness: 0.2, roughness: 0.35, clearcoat: 1, clearcoatRoughness: 0.12 });
       const W = 1.3, H = 2.3, D = 0.9;
-      const cab = mesh(tiledBox(W, H, D, 0), body); cab.position.y = H / 2; g.add(cab);
-      const top = mesh(new THREE.BoxGeometry(W + 0.1, 0.12, D + 0.1), trim); top.position.y = H; g.add(top);
-      const base = mesh(new THREE.BoxGeometry(W + 0.1, 0.12, D + 0.1), trim); base.position.y = 0.06; g.add(base);
-      const panelM = new THREE.MeshStandardMaterial({ map: signTexture(`${P.icon} ${P.name}`, P.desc, { w: 512, h: 512, bg: hex(new THREE.Color(P.color).multiplyScalar(0.35).getHex()), fg: '#fff6e0', accent: hex(P.color) }), emissive: 0xffffff, emissiveMap: null, emissiveIntensity: 0.06, roughness: 0.3 });
+      const cab = mesh(projectUV(roundedBox(W, H, D, 0.07, 3), 0.6), body); cab.position.y = H / 2; g.add(cab);
+      const top = mesh(projectUV(roundedBox(W + 0.1, 0.12, D + 0.1, 0.04), 0.3), trim); top.position.y = H; g.add(top);
+      const base = mesh(projectUV(roundedBox(W + 0.1, 0.12, D + 0.1, 0.04), 0.3), trim); base.position.y = 0.06; g.add(base);
+      // chrome strips down the front corners
+      for (const e of [-1, 1]) { const st = mesh(projectUV(roundedBox(0.05, H - 0.2, 0.05, 0.02), 0.3), chrome); st.position.set(e * (W / 2 - 0.01), H / 2, D / 2 - 0.01); g.add(st); }
+      const panelM = new THREE.MeshStandardMaterial({ map: signTexture(`${P.icon} ${P.name}`, P.desc, { w: 512, h: 512, bg: hex(new THREE.Color(P.color).multiplyScalar(0.35).getHex()), fg: '#fff6e0', accent: hex(P.color) }), emissive: 0xffffff, emissiveMap: null, emissiveIntensity: 0.14, roughness: 0.3 });
       panelM.emissiveMap = panelM.map;
-      const panel = new THREE.Mesh(new THREE.PlaneGeometry(W - 0.2, 1.15), panelM);
-      panel.position.set(0, 1.55, D / 2 + 0.01); g.add(panel);
-      const slot = mesh(new THREE.BoxGeometry(0.6, 0.35, 0.1), dark); slot.position.set(0, 0.55, D / 2); g.add(slot);
+      const panel = new THREE.Mesh(new THREE.PlaneGeometry(W - 0.26, 1.15), panelM);
+      panel.position.set(0, 1.55, D / 2 + 0.006); g.add(panel);
+      // the panel sits in a chrome frame behind glass
+      const fw = W - 0.2, fh = 1.21;
+      for (const [bw, bh, bx, by] of [[fw, 0.04, 0, 1.55 + fh / 2], [fw, 0.04, 0, 1.55 - fh / 2], [0.04, fh, -fw / 2, 1.55], [0.04, fh, fw / 2, 1.55]]) {
+        const b = mesh(roundedBox(bw, bh, 0.05, 0.015), chrome); b.position.set(bx, by, D / 2 + 0.01); g.add(b);
+      }
+      const pane = new THREE.Mesh(new THREE.PlaneGeometry(fw - 0.02, fh - 0.02), glass); pane.position.set(0, 1.55, D / 2 + 0.03); g.add(pane);
+      const slot = mesh(roundedBox(0.66, 0.4, 0.08, 0.03), chrome); slot.position.set(0, 0.55, D / 2 - 0.01); g.add(slot);
+      const hole = mesh(roundedBox(0.58, 0.32, 0.08, 0.02), dark); hole.position.set(0, 0.55, D / 2 + 0.005); g.add(hole);
+      // vent slots low on each side
+      for (const e of [-1, 1]) for (let i = 0; i < 5; i++) { const v = mesh(roundedBox(0.02, 0.03, 0.5, 0.008), dark); v.position.set(e * W / 2, 0.35 + i * 0.07, 0); g.add(v); }
       const lampM = new THREE.MeshStandardMaterial({ color: P.color, emissive: P.color, emissiveIntensity: 0.05, roughness: 0.2 });
       const dome = mesh(new THREE.SphereGeometry(0.22, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2), lampM); dome.position.y = H + 0.06; g.add(dome);
       const bottle = mesh(new THREE.CylinderGeometry(0.08, 0.1, 0.32, 10), lampM); bottle.position.set(0, 0.55, D / 2 + 0.02); g.add(bottle);
@@ -310,7 +325,7 @@ export class MapState {
     this.world.setPower(on);
     this.power.lever.rotation.x = on ? 0.7 : -0.7;
     this.power.lampM.color.setHex(on ? 0x30ff60 : 0xff3030); this.power.lampM.emissive.setHex(on ? 0x20ff50 : 0xff2020);
-    for (const s of this.stations) if (s.kind === 'perk') { const lit = on || !PERKS[s.perk].power; s.mats[0].emissiveIntensity = lit ? 0.9 : 0.06; s.mats[1].emissiveIntensity = lit ? 2.2 : 0.05; }
+    for (const s of this.stations) if (s.kind === 'perk') { const lit = on || !PERKS[s.perk].power; s.mats[0].emissiveIntensity = lit ? 0.9 : 0.14; s.mats[1].emissiveIntensity = lit ? 2.2 : 0.05; }
     this.forge.coalsM.emissiveIntensity = on ? 2.5 : 0.15;
     this.forge.starM.emissiveIntensity = on ? 1.6 : 0.1;
     if (on && !instant) {

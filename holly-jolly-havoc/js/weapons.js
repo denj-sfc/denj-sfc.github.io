@@ -1,7 +1,7 @@
 // Player arsenal: definitions, first-person viewmodels and firing logic.
 import * as THREE from 'three';
 import { TX } from './textures.js';
-import { mat, glowMat, projectUV } from './materials.js';
+import { mat, glowMat, projectUV, roundedBox } from './materials.js';
 import { rayWorld, raySphere } from './collide.js';
 import { audio } from './audio.js';
 import { SHAPE } from './effects.js';
@@ -111,10 +111,12 @@ const F = {
 const glassMat = (color, opacity, extra = {}) => new THREE.MeshPhysicalMaterial({ color, transparent: true, opacity, roughness: 0.04, metalness: 0.1, clearcoat: 1, clearcoatRoughness: 0.03, depthWrite: false, ...extra });
 
 // ------------------------------------------------------------------ viewmodels (forward is -z)
+// every block on a gun gets softly rounded edges so it catches a highlight like machined steel
+const RB = (w, h, d) => roundedBox(w, h, d, Math.min(0.007, Math.min(w, h, d) * 0.22));
 const Mk = (parent, geo, material, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0) => {
   const tex = material.userData.tex, size = TILE[tex];
   // candy keeps the spiral stripes its round parts get from their own UVs
-  if (size && (tex !== 'candy' || geo.type === 'BoxGeometry')) geo = projectUV(geo, size * (material.map?.repeat.x || 1));
+  if (size && (tex !== 'candy' || geo.type === 'BoxGeometry' || geo.type === 'RoundedBoxGeometry')) geo = projectUV(geo, size * (material.map?.repeat.x || 1));
   const m = new THREE.Mesh(geo, material);
   m.position.set(x, y, z); m.rotation.set(rx, ry, rz);
   parent.add(m);
@@ -176,11 +178,11 @@ const glowDot = (g, color, x, y, z, r = 0.0042) => Mk(g, new THREE.SphereGeometr
 function reflexSight(g, x, y, z, color, kind = 'dot', size = 1) {
   const dark = F.gun();
   const W = 0.068 * size, H = 0.056 * size, T = 0.006, D = 0.045;
-  Mk(g, new THREE.BoxGeometry(W + 0.012, 0.02, D + 0.03), dark, x, y - H / 2 - 0.012, z);
-  for (const s of [-1, 1]) Mk(g, new THREE.BoxGeometry(T, H + T, D), dark, x + s * (W / 2 + T / 2), y, z);
-  Mk(g, new THREE.BoxGeometry(W + 2 * T, T, D), dark, x, y + H / 2 + T / 2, z);
+  Mk(g, RB(W + 0.012, 0.02, D + 0.03), dark, x, y - H / 2 - 0.012, z);
+  for (const s of [-1, 1]) Mk(g, RB(T, H + T, D), dark, x + s * (W / 2 + T / 2), y, z);
+  Mk(g, RB(W + 2 * T, T, D), dark, x, y + H / 2 + T / 2, z);
   // front edge of the hood gets a festive trim
-  Mk(g, new THREE.BoxGeometry(W + 2 * T + 0.004, 0.006, 0.006), F.brass(), x, y + H / 2 + T, z - D / 2);
+  Mk(g, RB(W + 2 * T + 0.004, 0.006, 0.006), F.brass(), x, y + H / 2 + T, z - D / 2);
   const glass = glassMat(0x9fd8ff, 0.14, { metalness: 0.4 });
   Mk(g, new THREE.PlaneGeometry(W, H), glass, x, y, z - D / 2 + 0.004);
   const s = kind === 'chevron' ? 0.05 : 0.032;
@@ -192,18 +194,18 @@ function vmPistol() {
   const candy = F.candy();
   const red = F.poly(0xa8101e);
   const gold = F.brass();
-  Mk(g, new THREE.BoxGeometry(0.055, 0.065, 0.3), candy, 0, 0.055, -0.12);
+  Mk(g, RB(0.055, 0.065, 0.3), candy, 0, 0.055, -0.12);
   Mk(g, new THREE.CylinderGeometry(0.017, 0.017, 0.05, 10), gold, 0, 0.055, -0.29, Math.PI / 2);
-  Mk(g, new THREE.BoxGeometry(0.05, 0.15, 0.075), red, 0, -0.035, 0.0, 0.25);
+  Mk(g, RB(0.05, 0.15, 0.075), red, 0, -0.035, 0.0, 0.25);
   Mk(g, new THREE.CylinderGeometry(0.042, 0.042, 0.012, 20), candy, 0.031, 0.04, -0.05, 0, 0, Math.PI / 2);
   Mk(g, new THREE.TorusGeometry(0.03, 0.006, 6, 12, Math.PI), gold, 0, 0.0, -0.06, 0, Math.PI / 2, Math.PI);
   // three-dot iron sights: front post in the rear notch
   const blk = F.gun();
-  Mk(g, new THREE.BoxGeometry(0.007, 0.025, 0.012), blk, 0, 0.1, -0.258);
+  Mk(g, RB(0.007, 0.025, 0.012), blk, 0, 0.1, -0.258);
   glowDot(g, 0xff4060, 0, 0.104, -0.2515, 0.0034);
-  Mk(g, new THREE.BoxGeometry(0.042, 0.012, 0.016), blk, 0, 0.094, -0.004);
+  Mk(g, RB(0.042, 0.012, 0.016), blk, 0, 0.094, -0.004);
   for (const s of [-1, 1]) {
-    Mk(g, new THREE.BoxGeometry(0.012, 0.022, 0.016), blk, s * 0.0135, 0.104, -0.004);
+    Mk(g, RB(0.012, 0.022, 0.016), blk, s * 0.0135, 0.104, -0.004);
     glowDot(g, 0x50ff90, s * 0.0135, 0.105, 0.0045, 0.003);
   }
   mittens(g, [0, -0.04, 0.035], [-0.035, -0.06, 0.0]);
@@ -215,14 +217,14 @@ function vmFlurry() {
   const dark = F.gun(0xc0cce0);
   const grip = F.poly(0x3a4250);
   const snow = mat('snow', { roughness: 0.8 });
-  Mk(g, new THREE.BoxGeometry(0.075, 0.09, 0.4), ice, 0, 0.05, -0.12);
+  Mk(g, RB(0.075, 0.09, 0.4), ice, 0, 0.05, -0.12);
   Mk(g, new THREE.CylinderGeometry(0.022, 0.026, 0.2, 10), dark, 0, 0.05, -0.41, Math.PI / 2);
   Mk(g, new THREE.TorusGeometry(0.028, 0.008, 6, 12), dark, 0, 0.05, -0.5);
   const drum = Mk(g, new THREE.CylinderGeometry(0.085, 0.085, 0.07, 24, 1, true), glassMat(0xaaddff, 0.35, { side: THREE.DoubleSide }), 0, -0.04, -0.1, 0, 0, Math.PI / 2);
   void drum;
   for (let i = 0; i < 6; i++) { const a = (i / 6) * Math.PI * 2; Mk(g, new THREE.SphereGeometry(0.026, 8, 6), snow, 0, -0.04 + Math.sin(a) * 0.05, -0.1 + Math.cos(a) * 0.05); }
-  Mk(g, new THREE.BoxGeometry(0.05, 0.13, 0.06), grip, 0, -0.03, 0.03, 0.2);
-  Mk(g, new THREE.BoxGeometry(0.04, 0.05, 0.16), grip, 0, 0.0, 0.15, -0.12);
+  Mk(g, RB(0.05, 0.13, 0.06), grip, 0, -0.03, 0.03, 0.2);
+  Mk(g, RB(0.04, 0.05, 0.16), grip, 0, 0.0, 0.15, -0.12);
   const reticle = reflexSight(g, 0, 0.148, -0.08, 0xff3a4a, 'dot');
   mittens(g, [0, -0.04, 0.06], [-0.01, -0.0, -0.3]);
   return { g, muzzle: new THREE.Vector3(0, 0.05, -0.52), sightY: 0.148, hip: [0.26, -0.24, -0.47], ads: -0.34, reticle };
@@ -235,16 +237,16 @@ function vmBauble() {
     Mk(g, new THREE.CylinderGeometry(0.024, 0.024, 0.55, 16), gold, s * 0.026, 0.06, -0.3, Math.PI / 2);
     Mk(g, new THREE.TorusGeometry(0.026, 0.007, 8, 16), F.paint(0xc0182a), s * 0.026, 0.06, -0.575);
   }
-  Mk(g, new THREE.BoxGeometry(0.09, 0.08, 0.16), F.steel(0xb4b6c0), 0, 0.045, -0.0);
-  const pump = Mk(g, new THREE.BoxGeometry(0.08, 0.05, 0.16), wood, 0, 0.01, -0.28);
-  Mk(g, new THREE.BoxGeometry(0.06, 0.09, 0.3), wood, 0, -0.05, 0.2, 0.15);
+  Mk(g, RB(0.09, 0.08, 0.16), F.steel(0xb4b6c0), 0, 0.045, -0.0);
+  const pump = Mk(g, RB(0.08, 0.05, 0.16), wood, 0, 0.01, -0.28);
+  Mk(g, RB(0.06, 0.09, 0.3), wood, 0, -0.05, 0.2, 0.15);
   // vent rib with a glowing front bead, and a ghost ring on the receiver
   const blk = F.gun();
-  Mk(g, new THREE.BoxGeometry(0.018, 0.008, 0.5), gold, 0, 0.088, -0.33);
-  Mk(g, new THREE.BoxGeometry(0.006, 0.012, 0.006), gold, 0, 0.095, -0.565);
+  Mk(g, RB(0.018, 0.008, 0.5), gold, 0, 0.088, -0.33);
+  Mk(g, RB(0.006, 0.012, 0.006), gold, 0, 0.095, -0.565);
   glowDot(g, 0xffe070, 0, 0.102, -0.565, 0.0065);
   Mk(g, new THREE.TorusGeometry(0.019, 0.0045, 8, 20), blk, 0, 0.102, -0.02);
-  Mk(g, new THREE.BoxGeometry(0.01, 0.018, 0.012), blk, 0, 0.08, -0.02);
+  Mk(g, RB(0.01, 0.018, 0.012), blk, 0, 0.08, -0.02);
   mittens(g, [0, -0.04, 0.06], [-0.0, -0.025, -0.28]);
   return { g, muzzle: new THREE.Vector3(0, 0.06, -0.6), sightY: 0.102, hip: [0.26, -0.25, -0.45], ads: -0.38, pump };
 }
@@ -257,10 +259,10 @@ function vmCandle() {
   Mk(g, new THREE.CylinderGeometry(0.07, 0.07, 0.7, 24), tube, 0, 0.07, -0.2, Math.PI / 2);
   for (const z of [-0.52, -0.2, 0.12]) Mk(g, new THREE.TorusGeometry(0.072, 0.012, 6, 18), gold, 0, 0.07, z);
   const tip = Mk(g, new THREE.ConeGeometry(0.05, 0.12, 12), gold, 0, 0.07, -0.58, -Math.PI / 2);
-  Mk(g, new THREE.BoxGeometry(0.045, 0.13, 0.06), grip, 0, -0.04, -0.05, 0.2);
-  Mk(g, new THREE.BoxGeometry(0.04, 0.1, 0.05), grip, 0, -0.02, -0.33, 0.1);
+  Mk(g, RB(0.045, 0.13, 0.06), grip, 0, -0.04, -0.05, 0.2);
+  Mk(g, RB(0.04, 0.1, 0.05), grip, 0, -0.02, -0.33, 0.1);
   // side-mounted sight so the tube sits off to the right instead of filling the view
-  Mk(g, new THREE.BoxGeometry(0.06, 0.014, 0.04), mount, -0.075, 0.085, -0.12);
+  Mk(g, RB(0.06, 0.014, 0.04), mount, -0.075, 0.085, -0.12);
   const reticle = reflexSight(g, -0.115, 0.118, -0.12, 0x50ff90, 'chevron', 1.1);
   mittens(g, [0, -0.06, -0.03], [0.0, -0.04, -0.33]);
   return { g, muzzle: new THREE.Vector3(0, 0.07, -0.6), sightY: 0.118, sightX: -0.115, hip: [0.28, -0.26, -0.43], ads: -0.36, tip, reticle };
@@ -274,9 +276,9 @@ function vmIcicle() {
   const crystal = Mk(g, new THREE.CylinderGeometry(0.018, 0.05, 0.75, 6), ice, 0, 0.06, -0.38, -Math.PI / 2);
   void crystal;
   Mk(g, new THREE.CylinderGeometry(0.012, 0.012, 0.7, 6), core, 0, 0.06, -0.36, Math.PI / 2);
-  Mk(g, new THREE.BoxGeometry(0.08, 0.1, 0.25), dark, 0, 0.04, 0.0);
-  Mk(g, new THREE.BoxGeometry(0.05, 0.13, 0.06), F.poly(0x2a3442), 0, -0.04, 0.06, 0.2);
-  Mk(g, new THREE.BoxGeometry(0.05, 0.08, 0.2), knit(), 0, 0.03, 0.22);
+  Mk(g, RB(0.08, 0.1, 0.25), dark, 0, 0.04, 0.0);
+  Mk(g, RB(0.05, 0.13, 0.06), F.poly(0x2a3442), 0, -0.04, 0.06, 0.2);
+  Mk(g, RB(0.05, 0.08, 0.2), knit(), 0, 0.03, 0.22);
   Mk(g, new THREE.CylinderGeometry(0.025, 0.025, 0.22, 12), dark, 0, 0.13, -0.04, Math.PI / 2);
   Mk(g, new THREE.CylinderGeometry(0.03, 0.025, 0.03, 12), dark, 0, 0.13, -0.16, Math.PI / 2);
   Mk(g, new THREE.CircleGeometry(0.022, 16), new THREE.MeshBasicMaterial({ color: 0x3aa8d8, toneMapped: false }), 0, 0.13, 0.071);
@@ -300,14 +302,14 @@ function vmRifle() {
   const wood = F.wood();
   const blk = F.gun();
   // receiver ends just behind the rear sight, so aiming doesn't put a red slab under your eye
-  Mk(g, new THREE.BoxGeometry(0.07, 0.085, 0.34), red, 0, 0.05, -0.14);
+  Mk(g, RB(0.07, 0.085, 0.34), red, 0, 0.05, -0.14);
   Mk(g, new THREE.CylinderGeometry(0.016, 0.018, 0.36, 10), blk, 0, 0.065, -0.48, Math.PI / 2);
-  Mk(g, new THREE.BoxGeometry(0.062, 0.06, 0.26), wood, 0, 0.032, -0.38);
+  Mk(g, RB(0.062, 0.06, 0.26), wood, 0, 0.032, -0.38);
   for (const z of [-0.29, -0.47]) Mk(g, new THREE.TorusGeometry(0.037, 0.007, 6, 14), gold, 0, 0.042, z);
-  Mk(g, new THREE.BoxGeometry(0.045, 0.15, 0.06), F.poly(), 0, -0.065, -0.13, -0.22);
-  Mk(g, new THREE.BoxGeometry(0.045, 0.12, 0.055), wood, 0, -0.05, 0.03, 0.25);
+  Mk(g, RB(0.045, 0.15, 0.06), F.poly(), 0, -0.065, -0.13, -0.22);
+  Mk(g, RB(0.045, 0.12, 0.055), wood, 0, -0.05, 0.03, 0.25);
   // stock drops away from the sight line so it sits below the view when aiming, not under your eye
-  Mk(g, new THREE.BoxGeometry(0.05, 0.07, 0.24), wood, 0, -0.022, 0.15, 0.2);
+  Mk(g, RB(0.05, 0.07, 0.24), wood, 0, -0.022, 0.15, 0.2);
   // nutcracker hat badge on the left of the receiver: seen from the hip, out of the sight line
   const hatM = F.paint(0x161616);
   Mk(g, new THREE.CylinderGeometry(0.019, 0.024, 0.03, 12), hatM, -0.05, 0.055, -0.06, 0, 0, Math.PI / 2);
@@ -316,17 +318,17 @@ function vmRifle() {
   // Iron sights, both centred on the sight line (y = 0.138). Both stand on risers so the line runs
   // well clear of the receiver; with it just above the receiver, aiming showed a wall of red.
   // rear aperture ring with protective ears, on a riser on the receiver
-  Mk(g, new THREE.BoxGeometry(0.036, 0.026, 0.03), blk, 0, 0.1055, -0.02);
-  Mk(g, new THREE.BoxGeometry(0.05, 0.012, 0.022), blk, 0, 0.1245, -0.02);
-  for (const s of [-1, 1]) Mk(g, new THREE.BoxGeometry(0.006, 0.036, 0.02), blk, s * 0.022, 0.136, -0.02);
+  Mk(g, RB(0.036, 0.026, 0.03), blk, 0, 0.1055, -0.02);
+  Mk(g, RB(0.05, 0.012, 0.022), blk, 0, 0.1245, -0.02);
+  for (const s of [-1, 1]) Mk(g, RB(0.006, 0.036, 0.02), blk, s * 0.022, 0.136, -0.02);
   Mk(g, new THREE.TorusGeometry(0.014, 0.004, 8, 24), blk, 0, 0.138, -0.02);
   // front post with a glowing bead inside a hood, on a tower rising from the barrel
-  Mk(g, new THREE.BoxGeometry(0.014, 0.026, 0.02), blk, 0, 0.095, -0.6);
-  Mk(g, new THREE.BoxGeometry(0.038, 0.012, 0.02), blk, 0, 0.114, -0.6);
-  Mk(g, new THREE.BoxGeometry(0.005, 0.02, 0.006), blk, 0, 0.128, -0.6);
+  Mk(g, RB(0.014, 0.026, 0.02), blk, 0, 0.095, -0.6);
+  Mk(g, RB(0.038, 0.012, 0.02), blk, 0, 0.114, -0.6);
+  Mk(g, RB(0.005, 0.02, 0.006), blk, 0, 0.128, -0.6);
   glowDot(g, 0xffd040, 0, 0.138, -0.6, 0.0032);
   Mk(g, new THREE.TorusGeometry(0.016, 0.0025, 6, 16, Math.PI), blk, 0, 0.132, -0.6);
-  for (const s of [-1, 1]) Mk(g, new THREE.BoxGeometry(0.005, 0.012, 0.006), blk, s * 0.016, 0.126, -0.6);
+  for (const s of [-1, 1]) Mk(g, RB(0.005, 0.012, 0.006), blk, s * 0.016, 0.126, -0.6);
   mittens(g, [0, -0.045, 0.06], [0, -0.01, -0.36]);
   return { g, muzzle: new THREE.Vector3(0, 0.065, -0.67), sightY: 0.138, hip: [0.26, -0.24, -0.47], ads: -0.36 };
 }
@@ -342,8 +344,8 @@ function vmAurora() {
   for (let i = 0; i < 4; i++) Mk(g, new THREE.TorusGeometry(0.04, 0.008, 6, 16), dark, 0, 0.05, -0.22 - i * 0.065);
   Mk(g, new THREE.CylinderGeometry(0.03, 0.078, 0.06, 18), silver, 0, 0.05, -0.47, Math.PI / 2);
   Mk(g, new THREE.SphereGeometry(0.024, 10, 8), glow, 0, 0.05, -0.5);
-  for (let i = 0; i < 3; i++) { const a = (i / 3) * Math.PI * 2; Mk(g, new THREE.BoxGeometry(0.012, 0.05, 0.12), gold, Math.cos(a) * 0.06, 0.05 + Math.sin(a) * 0.06, -0.05, 0, 0, a); }
-  Mk(g, new THREE.BoxGeometry(0.045, 0.13, 0.06), F.poly(0x30343c), 0, -0.05, -0.02, 0.25);
+  for (let i = 0; i < 3; i++) { const a = (i / 3) * Math.PI * 2; Mk(g, RB(0.012, 0.05, 0.12), gold, Math.cos(a) * 0.06, 0.05 + Math.sin(a) * 0.06, -0.05, 0, 0, a); }
+  Mk(g, RB(0.045, 0.13, 0.06), F.poly(0x30343c), 0, -0.05, -0.02, 0.25);
   const reticle = reflexSight(g, 0, 0.13, -0.12, 0x60ff9a, 'dot', 0.9);
   mittens(g, [0, -0.05, 0.03], [0, -0.025, -0.3]);
   return { g, muzzle: new THREE.Vector3(0, 0.05, -0.52), sightY: 0.13, hip: [0.26, -0.24, -0.45], ads: -0.34, reticle, glowCore: glow };

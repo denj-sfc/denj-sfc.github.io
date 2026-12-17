@@ -52,6 +52,39 @@ export function scaleUV(g, su, sv = su) {
   for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * su, uv.getY(i) * sv);
   return g;
 }
+// Box with rounded edges of radius r: catches a highlight along every edge the way
+// machined and moulded parts do, where a sharp box reads as flat cardboard.
+const rbCache = new Map();
+export function roundedBox(w, h, d, r = Math.min(w, h, d) * 0.15, seg = 2) {
+  const key = [w, h, d, r, seg].join();
+  if (rbCache.has(key)) return rbCache.get(key).clone();
+  const half = [w / 2, h / 2, d / 2];
+  r = Math.min(r, ...half.map((v) => v * 0.999));
+  const inner = half.map((v) => v - r), N = seg * 2 + 1;
+  const g = new THREE.BoxGeometry(1, 1, 1, N, N, N);
+  const pos = g.attributes.position, nor = g.attributes.normal, p = [0, 0, 0];
+  for (let i = 0; i < pos.count; i++) {
+    for (let a = 0; a < 3; a++) {
+      // grid index along this axis: the outer `seg` steps each side sweep the rounded band
+      const k = Math.round((pos.getComponent(i, a) + 0.5) * N), s = k <= seg ? -1 : 1;
+      const t = s < 0 ? k / seg : (N - k) / seg; // 0 at the face, 1 at the start of the flat
+      p[a] = s * (inner[a] + r * (1 - t));
+    }
+    let dx = p[0] - Math.max(-inner[0], Math.min(inner[0], p[0]));
+    let dy = p[1] - Math.max(-inner[1], Math.min(inner[1], p[1]));
+    let dz = p[2] - Math.max(-inner[2], Math.min(inner[2], p[2]));
+    const len = Math.sqrt(dx * dx + dy * dy + dz * dz) || 1;
+    dx /= len; dy /= len; dz /= len;
+    pos.setXYZ(i, p[0] - (p[0] - Math.max(-inner[0], Math.min(inner[0], p[0]))) + dx * r,
+      p[1] - (p[1] - Math.max(-inner[1], Math.min(inner[1], p[1]))) + dy * r,
+      p[2] - (p[2] - Math.max(-inner[2], Math.min(inner[2], p[2]))) + dz * r);
+    nor.setXYZ(i, dx, dy, dz);
+  }
+  g.type = 'RoundedBoxGeometry';
+  rbCache.set(key, g);
+  return g.clone();
+}
+
 // Box-projects UVs in metres, so a texture keeps its real size on every face of a small
 // part instead of being stretched once over each face. One texture tile covers `size`
 // metres (after the texture's own repeat), and its u axis (the grain of wood) runs

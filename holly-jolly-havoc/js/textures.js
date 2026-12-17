@@ -321,30 +321,82 @@ function genBark() {
   return { bark: c, bark_n: normalFromHeight(H, S, 3) };
 }
 
-function genPine() {
-  const S = 512, c = cnv(S), ctx = c.getContext('2d', { willReadFrequently: true }), r = mulberry32(91);
-  ctx.fillStyle = '#123a24'; ctx.fillRect(0, 0, S, S);
-  const greens = ['#1b5232', '#22663c', '#2c7a47', '#185030', '#3a8a52', '#0f3b22'];
+// One fir sprig: a twig with side shoots, each densely set with short needles that
+// sweep forward, darker at the base and fresher at the tips. Strokes are batched per
+// colour so thousands of needles stay cheap. ang points from base to tip.
+function drawSprig(ctx, x, y, len, ang, r, { scale = 1, shade = 1, snow = 0, wrap = 0 } = {}) {
+  // to tile, repeat the sprig across an edge only where it actually crosses one
+  const S = wrap, ext = len * 1.25, ox = [0], oy = [0];
+  if (S) { if (x + ext > S) ox.push(-S); if (x - ext < 0) ox.push(S); if (y + ext > S) oy.push(-S); if (y - ext < 0) oy.push(S); }
+  const shades = [[16, 46, 30], [24, 62, 38], [34, 80, 48], [48, 102, 60], [70, 128, 78]];
+  const paths = shades.map(() => []);
+  const branch = (bx, by, blen, bang, depth) => {
+    const ex = bx + Math.cos(bang) * blen, ey = by + Math.sin(bang) * blen;
+    const step = 2.2 * scale, nl = 7 * scale;
+    for (let d = step; d < blen; d += step) {
+      const t = d / blen, px = bx + Math.cos(bang) * d, py = by + Math.sin(bang) * d;
+      const k = Math.min(4, Math.floor((t * 0.7 + r() * 0.5) * 5 * shade));
+      for (const side of [-1, 1]) {
+        const na = bang + side * (0.75 + r() * 0.35), L = nl * (0.75 + r() * 0.5) * (1 - t * 0.35);
+        paths[k].push(px, py, px + Math.cos(na) * L, py + Math.sin(na) * L);
+      }
+    }
+    paths[0].push(bx, by, ex, ey);
+    if (depth > 0) {
+      const n = 7;
+      for (let i = 1; i <= n; i++) {
+        const t = i / (n + 1), side = i % 2 ? 1 : -1;
+        branch(bx + Math.cos(bang) * blen * t, by + Math.sin(bang) * blen * t, blen * (0.5 - t * 0.3) * (0.8 + r() * 0.4), bang + side * (0.55 + r() * 0.25), depth - 1);
+      }
+    }
+  };
+  branch(x, y, len, ang, 1);
   ctx.lineCap = 'round';
-  for (let i = 0; i < 9000; i++) {
-    const x = r() * S, y = r() * S, a = Math.PI / 2 + (r() - 0.5) * 1.6, len = 8 + r() * 14;
-    ctx.strokeStyle = greens[Math.floor(r() * greens.length)];
-    ctx.lineWidth = 1.2 + r() * 1.5;
-    for (const ox of [-S, 0, S]) for (const oy of [-S, 0, S]) {
-      const X = x + ox, Y = y + oy;
-      if (X < -30 || X > S + 30 || Y < -30 || Y > S + 30) continue;
-      ctx.beginPath(); ctx.moveTo(X, Y); ctx.lineTo(X + Math.cos(a) * len, Y + Math.sin(a) * len); ctx.stroke();
+  paths.forEach((p, k) => {
+    ctx.strokeStyle = `rgb(${shades[k].join(',')})`; ctx.lineWidth = (k === 0 ? 1.8 : 1.3) * scale;
+    ctx.beginPath();
+    for (const dx of ox) for (const dy of oy) for (let i = 0; i < p.length; i += 4) { ctx.moveTo(p[i] + dx, p[i + 1] + dy); ctx.lineTo(p[i + 2] + dx, p[i + 3] + dy); }
+    ctx.stroke();
+  });
+  // snow settles in soft clumps on top of the shoots
+  for (let i = 0; i < snow; i++) {
+    const t = 0.2 + r() * 0.7, sx = x + Math.cos(ang) * len * t + (r() - 0.5) * len * 0.25, sy = y + Math.sin(ang) * len * t + (r() - 0.5) * len * 0.2;
+    const rad = (3 + r() * 6) * scale;
+    for (const dx of ox) for (const dy of oy) {
+      const g = ctx.createRadialGradient(sx + dx, sy + dy, 0, sx + dx, sy + dy, rad);
+      g.addColorStop(0, 'rgba(244,248,255,0.95)'); g.addColorStop(0.6, 'rgba(225,235,250,0.8)'); g.addColorStop(1, 'rgba(210,225,245,0)');
+      ctx.fillStyle = g; ctx.beginPath(); ctx.arc(sx + dx, sy + dy, rad, 0, Math.PI * 2); ctx.fill();
     }
   }
-  // dusting of snow
-  for (let i = 0; i < 500; i++) {
-    const x = r() * S, y = r() * S;
-    ctx.fillStyle = `rgba(240,246,255,${0.4 + r() * 0.5})`;
-    ctx.beginPath(); ctx.arc(x, y, 1 + r() * 2.5, 0, Math.PI * 2); ctx.fill();
+}
+
+// The dense inside of a tier: layers of sprigs hanging down over deep shadow.
+function genPine() {
+  const S = 512, c = cnv(S), ctx = c.getContext('2d', { willReadFrequently: true }), r = mulberry32(91);
+  ctx.fillStyle = '#0a2014'; ctx.fillRect(0, 0, S, S);
+  for (let layer = 0; layer < 3; layer++) {
+    for (let i = 0; i < 26; i++) {
+      drawSprig(ctx, r() * S, r() * S, 80 + r() * 60, Math.PI / 2 + (r() - 0.5) * 0.6, r, { scale: 0.9, shade: 0.55 + layer * 0.25, snow: layer === 2 ? 2 : 0, wrap: S });
+    }
   }
-  // needles stand out from the shadowed boughs behind them; snow is rougher than wax
   const H = heightOf(c);
-  return { pine: c, pine_n: normalFromHeight(H, S, 5), pine_r: greyMap(H.map((h) => 0.8 + h * 0.25), S) };
+  return { pine: c, pine_n: normalFromHeight(H, S, 4), pine_r: greyMap(H.map((h) => 0.85 + h * 0.2), S) };
+}
+
+// A single bough for the alpha-tested branch cards: base at the bottom, tip at the top.
+// A solid ragged body of shadowed foliage sits under the needles, so the bough still
+// reads as a full branch in the smaller mip levels instead of thinning to strands.
+function genPineCard() {
+  const W = 256, Hh = 512, c = cnv(W, Hh), ctx = c.getContext('2d'), r = mulberry32(95);
+  ctx.fillStyle = 'rgb(18,46,30)';
+  ctx.beginPath();
+  const N = 48;
+  for (let i = 0; i <= N; i++) { const t = i / N, wd = W * 0.36 * Math.sin(Math.PI * Math.pow(t, 0.75)) * (0.8 + r() * 0.35); ctx.lineTo(W / 2 + wd, Hh * (0.97 - t * 0.9)); }
+  for (let i = N; i >= 0; i--) { const t = i / N, wd = W * 0.36 * Math.sin(Math.PI * Math.pow(t, 0.75)) * (0.8 + r() * 0.35); ctx.lineTo(W / 2 - wd, Hh * (0.97 - t * 0.9)); }
+  ctx.fill();
+  drawSprig(ctx, W * 0.5, Hh * 0.97, Hh * 0.9, -Math.PI / 2, r, { scale: 1.9, shade: 0.75 });
+  drawSprig(ctx, W * 0.47, Hh * 0.85, Hh * 0.75, -Math.PI / 2 - 0.08, r, { scale: 1.6, shade: 1.05, snow: 8 });
+  return { pine_card: c };
 }
 
 // Hard candy: soft-edged stripes pulled into slight ridges, a glassy surface and a
@@ -420,17 +472,22 @@ function flakePath(ctx, R) {
   }
 }
 
+// Baked gingerbread: an even golden-brown crust with soft rises, darker where it
+// browned, fine air pores, dry crackle across the top and flecks of spice.
 function genGingerbread() {
-  const S = 512, a = fbm(111, 8, 8, 5), b = fbm(112, 48, 48, 2), r = mulberry32(111);
-  const { c, H } = paintH(S, (u, v, x, y, out) => {
-    const h = a(u, v) * 0.6 + b(u, v) * 0.4;
-    let col = mixc([118, 62, 26], [184, 108, 50], smooth(0.25, 0.75, h));
-    if (r() < 0.012) col = col.map((k) => k * 0.55);
+  const S = 512, low = fbm(111, 4, 4, 4), mid = fbm(112, 16, 16, 3), pores = worley(113, 90), cr = worley(114, 9), crMask = fbm(115, 3, 3, 3), r = mulberry32(116);
+  const { c, n, r: rough } = paintPBR(S, (u, v, x, y, out) => {
+    const l = low(u, v), m = mid(u, v), p = pores(u, v).f1, e = cr(u, v), crack = (1 - smooth(0.0, 0.02, e.f2 - e.f1)) * smooth(0.5, 0.65, crMask(u, v));
+    const pit = 1 - smooth(0.12, 0.3, p);
+    let col = mixc([150, 80, 36], [178, 104, 50], smooth(0.3, 0.7, l));
+    col = col.map((k) => k * (0.94 + m * 0.1 - pit * 0.25));
+    col = mixc(col, [196, 134, 76], crack * 0.7);
+    if (r() < 0.006) col = col.map((k) => k * 0.5);
     put(out, col);
-    return h;
-  });
-  // baked crumb is dull; the raised, caramelised bumps catch a little more light
-  return { ginger: c, ginger_n: normalFromHeight(H, S, 3), ginger_r: greyMap(H.map((h) => 1.0 - h * 0.25), S) };
+    out[4] = 0.92 + pit * 0.08 + crack * 0.1 - smooth(0.6, 0.8, l) * 0.12;
+    return m * 0.5 + l * 0.2 - pit * 0.25 - crack * 0.3;
+  }, 3);
+  return { ginger: c, ginger_n: n, ginger_r: rough };
 }
 
 function genRoof() {
@@ -580,14 +637,14 @@ function genGunmetal() {
     col = mixc(col, [150, 152, 158], s * 0.6);
     put(out, col);
     out[4] = 0.9 + (m - 0.5) * 0.12 + (g - 0.5) * 0.1 - w * 0.3 - s * 0.2;
-    return g * 0.35 + m * 0.1 - s * 0.45;
+    return g * 0.15 + m * 0.06 - s * 0.3;
   }, 2);
   return { gunmetal: c, gunmetal_n: n, gunmetal_r: r };
 }
 
 // Stippled grip polymer, pale so a material colour can tint it (black, red…).
 function genPolymer() {
-  const S = 512, w = worley(291, 40), m = fbm(292, 4, 4, 4), g = fbm(293, 128, 128, 2);
+  const S = 256, w = worley(291, 40), m = fbm(292, 4, 4, 4), g = fbm(293, 128, 128, 2);
   const scr = scratchMask(S, 294, 90, { len: [0.01, 0.05], width: [0.5, 1.2], alpha: [0.1, 0.4] });
   const { c, n, r } = paintPBR(S, (u, v, x, y, out) => {
     const e = w(u, v), bump = (1 - smooth(0.05, 0.5, e.f1)) * (0.7 + e.id * 0.3), s = scr[y * S + x], mm = m(u, v);
@@ -599,21 +656,83 @@ function genPolymer() {
 }
 
 // Baked enamel over steel, pale so a material colour sets the paint: a little
-// orange peel, scuffs that dull it and chips down to dark metal.
+// orange peel, and scuffs and small dents that dull it.
 function genPaint() {
-  const S = 512, peel = fbm(301, 64, 64, 2), chipN = fbm(302, 24, 24, 4), m = fbm(303, 4, 4, 4);
+  const S = 256, peel = fbm(301, 64, 64, 2), chipN = fbm(302, 24, 24, 4), m = fbm(303, 4, 4, 4);
   const scuff = scratchMask(S, 304, 180, { len: [0.01, 0.07], width: [0.4, 1.2], alpha: [0.15, 0.6] });
   const { c, n, r } = paintPBR(S, (u, v, x, y, out) => {
     const cn = chipN(u, v), ch = smooth(0.79, 0.8, cn), rim = smooth(0.765, 0.79, cn) - ch, s = scuff[y * S + x], p = peel(u, v);
     const mm = m(u, v);
-    let col = [232, 232, 232].map((k) => k * (0.95 + (mm - 0.5) * 0.08));
-    col = mixc(col, [250, 250, 250], s * 0.25);
-    col = mixc(col, [70, 72, 76], ch);
+    // chips only dent the surface and dull it: dark flecks read as dirt at a distance
+    let col = [232, 232, 232].map((k) => k * (0.95 + (mm - 0.5) * 0.06));
+    col = mixc(col, [250, 250, 250], s * 0.2);
     put(out, col);
-    out[4] = 0.7 + p * 0.15 + (mm - 0.5) * 0.1 + s * 0.5 + ch * 0.3;
-    return p * 0.12 - ch * 0.5 + rim * 0.1 - s * 0.15;
+    out[4] = 0.7 + p * 0.15 + (mm - 0.5) * 0.1 + s * 0.45 + ch * 0.25;
+    return p * 0.12 - ch * 0.25 + rim * 0.05 - s * 0.1;
   }, 2);
   return { paint: c, paint_n: n, paint_r: r };
+}
+
+// Polished white marble for counter tops: cloudy grey drifts and meandering veins.
+function genMarble() {
+  const S = 512, w1 = fbm(321, 3, 3, 6), w2 = fbm(322, 5, 5, 5), cloud = fbm(323, 4, 4, 5);
+  const { c, n, r } = paintPBR(S, (u, v, x, y, out) => {
+    const a = w1(u, v), b = w2(u, v);
+    const v1 = 1 - smooth(0.0, 0.012, Math.abs(a - 0.5 + (b - 0.5) * 0.3));
+    const v2 = (1 - smooth(0.0, 0.006, Math.abs(b - 0.47))) * 0.6;
+    let col = mixc([240, 238, 234], [214, 214, 216], smooth(0.4, 0.75, cloud(u, v)));
+    col = mixc(col, [138, 140, 148], Math.max(v1 * 0.75, v2));
+    put(out, col);
+    out[4] = 0.75 + v1 * 0.15;
+    return -v1 * 0.05;
+  }, 1);
+  return { marble: c, marble_n: n, marble_r: r };
+}
+
+// The end of a round hay bale: straw rolled up in a spiral.
+function genStrawEnd() {
+  const S = 512, streak = fbm(331, 24, 160, 3), n = fbm(332, 6, 6, 3);
+  const { c, n: nor, r } = paintPBR(S, (u, v, x, y, out) => {
+    const dx = u - 0.5, dy = v - 0.5, rr = Math.sqrt(dx * dx + dy * dy) * 2, th = Math.atan2(dy, dx) / (Math.PI * 2) + 0.5;
+    const s = streak(th, rr), turn = frac(rr * 9 + th);
+    const gap = 1 - smooth(0.0, 0.08, Math.min(turn, 1 - turn));
+    const k = 0.35 + s * 0.55 + (n(u, v) - 0.5) * 0.2 - gap * 0.3;
+    put(out, mixc([96, 72, 30], [240, 214, 140], clamp(k)));
+    out[4] = 1;
+    return s * 0.6 - gap * 0.4;
+  }, 3);
+  return { straw_end: c, straw_end_n: nor, straw_end_r: r };
+}
+
+// Glowing ember bed: charcoal and ash, split by cracks of live coals (emissive map).
+function genEmbers() {
+  const S = 256, w = worley(341, 10), w2 = worley(342, 22), n = fbm(343, 6, 6, 4);
+  const glow = cnv(S), gctx = glow.getContext('2d'), gimg = gctx.createImageData(S, S);
+  const c = paint(S, S, (u, v, x, y, out) => {
+    const e = w(u, v), c1 = 1 - smooth(0.0, 0.12, e.f2 - e.f1), e2 = w2(u, v), c2 = 1 - smooth(0.0, 0.1, e2.f2 - e2.f1);
+    const hot = Math.max(c1, c2 * 0.6) * (0.5 + n(u, v) * 0.8), ash = smooth(0.6, 0.8, n(u, v));
+    put(out, mixc([22, 18, 16], [120, 116, 110], ash * (1 - hot)));
+    const i = (y * S + x) * 4, g = clamp(hot);
+    gimg.data[i] = 255 * g; gimg.data[i + 1] = 120 * g * g; gimg.data[i + 2] = 30 * g * g * g; gimg.data[i + 3] = 255;
+  });
+  gctx.putImageData(gimg, 0, 0);
+  return { embers: c, embers_e: glow };
+}
+
+// stand-ins if the checkered marble or straw photos fail to load
+function genChecker() {
+  const S = 256, n = fbm(351, 16, 16, 3);
+  const c = paint(S, S, (u, v, x, y, out) => {
+    const odd = (Math.floor(u * 4) + Math.floor(v * 4)) % 2, lu = frac(u * 4), lv = frac(v * 4);
+    const grout = 1 - smooth(0.0, 0.02, Math.min(lu, 1 - lu, lv, 1 - lv));
+    put(out, mixc(odd ? [238, 228, 216] : [158, 30, 44], [110, 100, 94], grout), 0.94 + n(u, v) * 0.1);
+  });
+  return { checker: c };
+}
+function genStraw() {
+  const S = 256, a = fbm(361, 64, 4, 3);
+  const c = paint(S, S, (u, v, x, y, out) => put(out, mixc([110, 84, 36], [236, 206, 130], a(u, v))));
+  return { straw: c };
 }
 
 // stand-in for the walnut photo if it fails to load: oiled dark wood, grain along u
@@ -791,6 +910,8 @@ const PHOTOS = {
   snow: 2, cobble: 1.75, brick: 2.4, stone: 1.9, planks: 2.4, bark: 1.4, roof: 0.75, crate: 1,
   // gun furniture (weapons project their own UVs) and loose boulders
   walnut: 1, rock: 1.5,
+  // bakery floor (a checkered marble scan, recoloured) and hay bales (graded thatch)
+  checker: 1, straw: 1,
 };
 
 async function loadPhotos(maxAniso, onProgress) {
@@ -831,6 +952,8 @@ const JOBS = [
   ['Cutting felt', genFelt], ['Painting the aurora', genSky], ['Hanging the moon', genMoon], ['Making sparkles', genAtlas],
   ['Making sparkles', genGlow], ['Making sparkles', genRing], ['Making sparkles', genSplat], ['Making sparkles', genScorch],
   ['Making sparkles', genMuzzle], ['Making sparkles', genFlake], ['Piling snowdrifts', genBarrier],
+  ['Growing pine boughs', genPineCard], ['Veining marble', genMarble], ['Baling hay', genStrawEnd], ['Stoking the fire', genEmbers],
+  ['Tiling the bakery', genChecker, 'checker'], ['Baling hay', genStraw, 'straw'],
   ['Bluing gun steel', genGunmetal], ['Stippling grips', genPolymer], ['Enamelling', genPaint], ['Oiling walnut', genWalnut, 'walnut'],
   ['Splitting boulders', () => { const s = genStone(); return { rock: s.stone, rock_n: s.stone_n }; }, 'rock'],
 ];
@@ -852,6 +975,7 @@ export async function generateTextures(maxAniso = 8, onProgress) {
       t.wrapS = t.wrapT = THREE.RepeatWrapping;
       t.anisotropy = Math.min(8, maxAniso);
       if (name === 'sky') { t.mapping = THREE.EquirectangularReflectionMapping; t.wrapT = THREE.ClampToEdgeWrapping; }
+      if (name === 'pine_card') t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping;
       TX[name] = t;
     }
   }

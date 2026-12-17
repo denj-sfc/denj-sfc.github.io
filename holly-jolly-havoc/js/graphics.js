@@ -144,6 +144,44 @@ export function buildAurora() {
   return m;
 }
 
+// ------------------------------------------------------------------ fire
+// One tongue of flame on a plane (base at the bottom of its UVs): noise scrolls
+// upwards through a tapering shape, white-yellow at the core, orange to red at the
+// edges, drawn additively. Share `time` between materials; `seed` varies each tongue.
+const flameTime = { value: 0 };
+export function flameMaterial(seed = 0, intensity = 1.6) {
+  return new THREE.ShaderMaterial({
+    uniforms: { time: flameTime, seed: { value: seed }, intensity: { value: intensity } },
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, fog: false, toneMapped: false,
+    vertexShader: /* glsl */`
+      varying vec2 vUv;
+      void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+    fragmentShader: /* glsl */`
+      uniform float time, seed, intensity; varying vec2 vUv;
+      float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+      float noise(vec2 p) {
+        vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+        return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
+      }
+      float fbm(vec2 p) { float s = 0.0, a = 0.5; for (int i = 0; i < 4; i++) { s += a * noise(p); p *= 2.03; a *= 0.5; } return s; }
+      void main() {
+        vec2 uv = vUv;
+        float t = time + seed * 17.0;
+        float n = fbm(vec2(uv.x * 3.0 + seed * 7.0, uv.y * 2.4 - t * 2.2));
+        float n2 = fbm(vec2(uv.x * 6.0 - seed * 3.0, uv.y * 5.0 - t * 3.4));
+        float x = (uv.x - 0.5) * 2.0 + (n - 0.5) * 0.9 * uv.y;
+        float h = uv.y + (n2 - 0.5) * 0.45;
+        float width = mix(0.9, 0.04, clamp(pow(h, 0.75), 0.0, 1.0));
+        float shape = (1.0 - smoothstep(width * 0.45, width, abs(x))) * (1.0 - smoothstep(0.45, 0.95, h)) * smoothstep(0.0, 0.1, uv.y);
+        float core = shape * (1.0 - smoothstep(0.05, 0.55, h)) * (1.0 - smoothstep(0.0, 0.5, abs(x)));
+        vec3 col = mix(vec3(0.85, 0.16, 0.02), vec3(1.0, 0.5, 0.08), shape);
+        col = mix(col, vec3(1.0, 0.88, 0.55), core);
+        gl_FragColor = vec4(col * shape * (0.55 + 0.45 * n2) * intensity, 1.0);
+      }`,
+  });
+}
+export function updateFlames(time) { flameTime.value = time; }
+
 // ------------------------------------------------------------------ ambient occlusion (Ultra)
 // GTAO, skipping sprites, particles and see-through things that would leave dark halos.
 export class GameAOPass extends GTAOPass {
