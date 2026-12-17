@@ -114,7 +114,8 @@ export class Hud {
     const ar = Math.ceil(P.armor);
     this.set('armor', ar, () => { this.el['h-armor'].textContent = ar; this.el['h-armor-fill'].style.width = (P.armor / P.maxArmor) * 100 + '%'; });
     this.set('gren', A.grenades, (v) => { this.el['h-gren'].textContent = v; });
-    this.el['ab-dash-cd'].style.width = Math.max(0, P.dashCd / P.dashMax) * 100 + '%';
+    // style writes only when the value changes: each one makes the browser restyle the page
+    this.set('dash', (Math.max(0, P.dashCd / P.dashMax) * 100).toFixed(1), (v) => { this.el['ab-dash-cd'].style.width = v + '%'; });
     this.set('wname', w.name + w.level, () => { this.el['h-wname'].innerHTML = w.name + (w.level > 1 ? ` <span class="lv">Lv ${w.level}</span>` : ''); });
     this.set('mag', a.mag, (v) => { this.el['h-mag'].textContent = v; this.el['h-mag'].parentElement.classList.toggle('empty', v === 0); });
     this.set('res', a.reserve, (v) => { this.el['h-res'].textContent = '/ ' + (v === Infinity ? '∞' : v); });
@@ -150,20 +151,22 @@ export class Hud {
     // crosshair spread: the exact cone fire() uses
     const spread = A.spreadNow();
     const gap = 5 + spread * (window.innerHeight / (2 * Math.tan((g.camera.fov * Math.PI) / 360)));
-    const ch = this.el.crosshair.children;
-    ch[0].style.top = -(gap + 9) + 'px'; ch[1].style.top = gap + 'px'; ch[2].style.left = -(gap + 9) + 'px'; ch[3].style.left = gap + 'px';
+    this.set('gap', gap.toFixed(1), (v) => {
+      const ch = this.el.crosshair.children, q = +v;
+      ch[0].style.top = -(q + 9) + 'px'; ch[1].style.top = q + 'px'; ch[2].style.left = -(q + 9) + 'px'; ch[3].style.left = q + 'px';
+    });
     const scoped = w.scope && A.ads > 0.85;
     // the weapons have proper sights now, so the crosshair gets out of the way when aiming
-    this.el.crosshair.style.opacity = scoped ? 0 : Math.max(0, 1 - A.ads * 1.8).toFixed(2);
+    this.set('chOp', scoped ? '0' : Math.max(0, 1 - A.ads * 1.8).toFixed(2), (v) => { this.el.crosshair.style.opacity = v; });
     this.set('scope', scoped, (v) => this.el.scope.classList.toggle('hidden', !v));
     this.set('cheated', !!g.cheated && !g.mp, (v) => document.getElementById('cheat-tag').classList.toggle('hidden', !v));
     // hitmarker
     if (this.hitT > 0) { this.hitT -= dt; this.el.hitmarker.style.opacity = Math.min(1, this.hitT * 6); }
     // hurt + frost
     this.hurtK = Math.max(0, this.hurtK - dt * 2.5);
-    this.el.hurt.style.opacity = this.hurtK;
+    this.set('hurtOp', this.hurtK.toFixed(3), (v) => { this.el.hurt.style.opacity = v; });
     const frost = Math.max(0, 1 - P.hp / (P.maxHp * 0.4));
-    this.el.frost.style.opacity = (frost * (0.75 + Math.sin(performance.now() * 0.006) * 0.15 * frost)).toFixed(3);
+    this.set('frostOp', (frost * (0.75 + Math.sin(performance.now() * 0.006) * 0.15 * frost)).toFixed(3), (v) => { this.el.frost.style.opacity = v; });
     // banner
     if (this.bannerT > 0) { this.bannerT -= dt; if (this.bannerT <= 0) this.el.banner.classList.remove('show'); }
     // damage direction arcs
@@ -258,6 +261,35 @@ export class Hud {
     this.set('skip', skip, (v) => { if (v) $('i-skip').textContent = v; });
   }
 
+  // The minimap's unchanging layer: areas (dark until opened), landmarks and every wall
+  // and building, at a fixed scale. Redrawn only when an area opens or a box comes or
+  // goes, instead of hundreds of rectangles every frame.
+  minimapBase() {
+    const g = this.game, W = g.world;
+    let off = 0;
+    for (const b of W.boxes) if (b.off) off++;
+    const key = [...g.map.active].join() + '|' + W.boxes.length + '|' + off;
+    if (this.mmBase?.key === key) return this.mmBase;
+    const K = 4, M = 4, x0 = BOUNDS.minX - M, z0 = BOUNDS.minZ - M, w = BOUNDS.maxX - BOUNDS.minX + 2 * M, h = BOUNDS.maxZ - BOUNDS.minZ + 2 * M;
+    const cv = this.mmBase?.cv || document.createElement('canvas');
+    cv.width = Math.ceil(w * K); cv.height = Math.ceil(h * K);
+    const c = cv.getContext('2d');
+    c.setTransform(1, 0, 0, 1, -x0 * K, -z0 * K);
+    g.map.drawMinimap(c, K, true);
+    c.fillStyle = 'rgba(80,200,120,0.6)';
+    const tc = W.treeAt || { x: 0, z: 0 };
+    c.beginPath(); c.arc(tc.x * K, tc.z * K, 3.4 * K, 0, Math.PI * 2); c.fill();
+    c.fillStyle = 'rgba(140,210,255,0.35)';
+    for (const ic of W.ice || []) { c.beginPath(); c.ellipse(ic.x * K, ic.z * K, ic.rx * K, ic.rz * K, 0, 0, Math.PI * 2); c.fill(); }
+    c.fillStyle = 'rgba(255,255,255,0.13)';
+    for (const b of W.boxes) {
+      if (b.playerOnly || b.noBullet || b.off || b.win || b.ceiling || b.door || b.maxY > 20) continue;
+      if (b.maxX < BOUNDS.minX - 2 || b.minX > BOUNDS.maxX + 2 || b.maxZ < BOUNDS.minZ - 2 || b.minZ > BOUNDS.maxZ + 2) continue;
+      c.fillRect(b.minX * K, b.minZ * K, (b.maxX - b.minX) * K, (b.maxZ - b.minZ) * K);
+    }
+    return (this.mmBase = { key, cv, x0, z0, w, h });
+  }
+
   drawMinimap() {
     const g = this.game, P = g.player, c = this.mm, S = 180, R = S / 2, range = 48, k = R / range;
     c.clearRect(0, 0, S, S);
@@ -266,20 +298,9 @@ export class Hud {
     c.translate(R, R);
     c.rotate(P.yaw);
     c.translate(-P.pos.x * k, -P.pos.z * k);
-    // areas (dark until opened)
-    g.map.drawMinimap(c, k, true);
-    // landmarks
-    c.fillStyle = 'rgba(80,200,120,0.6)';
-    const tc = g.world.treeAt || { x: 0, z: 0 };
-    c.beginPath(); c.arc(tc.x * k, tc.z * k, 3.4 * k, 0, Math.PI * 2); c.fill();
-    c.fillStyle = 'rgba(140,210,255,0.35)';
-    for (const ic of g.world.ice || []) { c.beginPath(); c.ellipse(ic.x * k, ic.z * k, ic.rx * k, ic.rz * k, 0, 0, Math.PI * 2); c.fill(); }
-    c.fillStyle = 'rgba(255,255,255,0.13)';
-    for (const b of g.world.boxes) {
-      if (b.playerOnly || b.noBullet || b.off || b.win || b.ceiling || b.door || b.maxY > 20) continue;
-      if (b.maxX < BOUNDS.minX - 2 || b.minX > BOUNDS.maxX + 2 || b.maxZ < BOUNDS.minZ - 2 || b.minZ > BOUNDS.maxZ + 2) continue;
-      c.fillRect(b.minX * k, b.minZ * k, (b.maxX - b.minX) * k, (b.maxZ - b.minZ) * k);
-    }
+    // areas, landmarks and buildings: drawn once into a picture of the whole village
+    const base = this.minimapBase();
+    c.drawImage(base.cv, base.x0 * k, base.z0 * k, base.w * k, base.h * k);
     // doors, windows, machines on top
     g.map.drawMinimap(c, k, false);
     // pickups

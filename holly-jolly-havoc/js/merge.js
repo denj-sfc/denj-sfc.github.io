@@ -43,8 +43,39 @@ function build(list, matrixOf) {
   return out;
 }
 
+// A mesh with a material per group (a log with bark round its side and cut wood on its
+// ends) is split into one mesh per group, so each part can join its material's merge
+// instead of costing a draw per group in every pass.
+function splitByGroup(o) {
+  const src = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry;
+  const parts = [];
+  for (const gr of src.groups) {
+    const mt = o.material[gr.materialIndex];
+    if (!mt || gr.count <= 0) continue;
+    const g = new THREE.BufferGeometry();
+    for (const [k, a] of Object.entries(src.attributes)) {
+      const n = a.itemSize, end = Math.min(a.count, gr.start + gr.count);
+      g.setAttribute(k, new THREE.BufferAttribute(a.array.slice(gr.start * n, end * n), n, a.normalized));
+    }
+    const m = new THREE.Mesh(g, mt);
+    m.position.copy(o.position); m.quaternion.copy(o.quaternion); m.scale.copy(o.scale);
+    m.castShadow = o.castShadow; m.receiveShadow = o.receiveShadow; m.renderOrder = o.renderOrder;
+    parts.push(m);
+  }
+  if (src !== o.geometry) src.dispose();
+  return parts;
+}
+
 // Flatten every static mesh below root into world-space merged meshes (one per material).
 export function mergeWorld(root, isDynamic = () => false) {
+  const multi = [];
+  const find = (o) => {
+    if (isDynamic(o) || o.userData.dynamic || !o.visible) return;
+    if (o.isMesh && !o.isInstancedMesh && !o.isSkinnedMesh && o.children.length === 0 && Array.isArray(o.material) && o.geometry.groups.length) multi.push(o);
+    for (const c of o.children) find(c);
+  };
+  for (const c of root.children) find(c);
+  for (const o of multi) { const p = o.parent; for (const m of splitByGroup(o)) p.add(m); p.remove(o); }
   root.updateMatrixWorld(true);
   const buckets = new Map();
   const visit = (o) => {
@@ -163,6 +194,50 @@ export function partsProxy(group, meshes) {
   p.castShadow = true; p.matrixAutoUpdate = false;
   group.add(p);
   return { mesh: p, counts, parts: meshes };
+}
+
+// The layer shadow-only stand-ins live on: the moon's shadow camera sees it, the
+// player's camera doesn't, so they cost nothing in the main view.
+export const SHADOW_LAYER = 7;
+
+// Moving models (enemies): under every pivot, the meshes that cast shadows are drawn
+// into the shadow map as one position-only mesh instead of one draw each. It moves
+// with the pivot, so the shadow is unchanged. Meshes in `keep` (parts that animate or
+// hide on their own) cast for themselves.
+export function pivotShadows(root, keep = new Set()) {
+  const nodes = [];
+  root.traverse((o) => nodes.push(o));
+  const tmp = new THREE.Vector3();
+  for (const node of nodes) {
+    const bySide = new Map();
+    for (const c of node.children) {
+      if (!c.isMesh || c.isInstancedMesh || !c.castShadow || !c.visible || keep.has(c) || c.userData.shadowOnly || Array.isArray(c.material)) continue;
+      const mt = c.material;
+      if (mt.alphaTest > 0 || mt.alphaMap || c.customDepthMaterial) continue;
+      const side = shadowSideOf(mt);
+      if (!bySide.has(side)) bySide.set(side, []);
+      bySide.get(side).push(c);
+    }
+    for (const [side, list] of bySide) {
+      if (list.length < 2) continue;
+      const v = [];
+      for (const c of list) {
+        c.updateMatrix();
+        const g = c.geometry.index ? c.geometry.toNonIndexed() : c.geometry, a = g.attributes.position;
+        for (let i = 0; i < a.count; i++) { tmp.fromBufferAttribute(a, i).applyMatrix4(c.matrix); v.push(tmp.x, tmp.y, tmp.z); }
+        if (g !== c.geometry) g.dispose();
+        c.castShadow = false;
+      }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(v, 3));
+      geo.computeBoundingSphere();
+      const p = new THREE.Mesh(geo, proxyMat(side));
+      p.castShadow = true; p.receiveShadow = false;
+      p.layers.set(SHADOW_LAYER);
+      p.userData.shadowOnly = true;
+      node.add(p);
+    }
+  }
 }
 
 // Merge the direct mesh children of every node under root (keeps pivots animatable).

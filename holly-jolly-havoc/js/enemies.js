@@ -6,7 +6,7 @@ import { resolveCircle, rayWorld, pointSolid, distToSegment2 } from './collide.j
 import { audio } from './audio.js';
 import { SHAPE } from './effects.js';
 import { zoneAt, BOUNDS } from './layout.js';
-import { mergeChildren } from './merge.js';
+import { mergeChildren, pivotShadows } from './merge.js';
 
 // ------------------------------------------------------------------ geometry cache
 const GC = new Map();
@@ -309,9 +309,13 @@ function modelKrampus() {
 function modelWraith() {
   const m = modelKrampus();
   const ice = new THREE.Color(0xcfeaff);
+  // one frosted copy per material, so parts that shared one still merge
+  const done = new Map();
   m.g.traverse((o) => {
     if (!o.isMesh) return;
+    if (done.has(o.material)) { o.material = done.get(o.material); return; }
     const c = o.material.clone();
+    done.set(o.material, c);
     if (c.isMeshBasicMaterial) c.color.setHex(0x8af0ff);
     else {
       c.color.lerp(ice, 0.7);
@@ -348,6 +352,7 @@ function instantiate(typeKey) {
     const collect = (v) => { if (v?.isObject3D) { if (v.isMesh) keep.add(v); } else if (Array.isArray(v)) v.forEach(collect); };
     Object.values(parts).forEach(collect);
     mergeChildren(g, keep);
+    pivotShadows(g, keep);
     const order = [];
     g.traverse((o) => order.push(o));
     t = { g, parts, order };
@@ -408,7 +413,7 @@ export class Enemy {
     this.mats = [];
     const seen = new Map();
     g.traverse((o) => {
-      if (!o.isMesh) return;
+      if (!o.isMesh || o.userData.shadowOnly) return;
       if (!seen.has(o.material)) {
         const c = o.material.clone();
         seen.set(o.material, c);

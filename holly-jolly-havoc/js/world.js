@@ -6,7 +6,7 @@ import { TX, mulberry32 } from './textures.js';
 import { mat, glowMat, tiledBox, scaleUV, mesh, makePresent, roundedBox, projectUV } from './materials.js';
 import { flameMaterial, updateFlames } from './graphics.js';
 import { LightPool, POOL_SIZES } from './lightpool.js';
-import { shadowGroup, partsProxy, mergeParts, mergeChildren } from './merge.js';
+import { shadowGroup, partsProxy, mergeParts, mergeChildren, SHADOW_LAYER } from './merge.js';
 import { decorate } from './decor.js';
 import { ZONES, ZONE_KEYS, DOORS, WINDOWS, X_LINES, Z_LINES, BOUNDS, remap, DOOR_W, DOOR_H, WIN_W, WIN_SILL, WIN_TOP, BOARDS, isVertical, zoneCenter } from './layout.js';
 
@@ -114,6 +114,8 @@ export function buildWorld(scene, quality = 2) {
   }
   sceneAdd(moon, moon.target);
   W.moonLight = moon;
+  // shadow-only stand-ins for moving models (see pivotShadows)
+  moon.shadow.camera.layers.enable(SHADOW_LAYER);
   // the shadow map covers 100 m around whoever is looking, not the whole village
   // It follows in whole shadow-map texels, measured across the moon's view: moved by
   // anything else, every shadow edge is rasterised afresh and the stair-steps along it
@@ -1058,7 +1060,9 @@ export function buildWorld(scene, quality = 2) {
   }
 
   // ---------------------------------------------------------------- instanced bulbs + icicles
-  const bulbGeo = new THREE.SphereGeometry(0.075, 6, 4);
+  // a bulb hanging from its wire: rounded glass tapering to the socket, instead of a
+  // six-sided ball (no more triangles than a smooth sphere would need)
+  const bulbGeo = new THREE.LatheGeometry([[0, -0.105], [0.05, -0.075], [0.064, -0.02], [0.05, 0.035], [0.026, 0.075], [0, 0.082]].map(([r, y]) => new THREE.Vector2(r, y)), 8);
   const bulbMesh = new THREE.InstancedMesh(bulbGeo, new THREE.MeshBasicMaterial({ toneMapped: false }), bulbs.length);
   const m4 = new THREE.Matrix4(), col = new THREE.Color();
   bulbs.forEach((b, i) => {

@@ -5,6 +5,7 @@ import { mat, glowMat, projectUV, roundedBox } from './materials.js';
 import { rayWorld, raySphere } from './collide.js';
 import { audio } from './audio.js';
 import { SHAPE } from './effects.js';
+import { mergeChildren } from './merge.js';
 
 export const WEAPONS = {
   pistol: { id: 'pistol', name: 'Peppermint Pistol', slot: 1, dmg: 26, rpm: 360, auto: false, mag: 12, reserve: Infinity, reload: 1.1, spread: 0.008, adsSpread: 0.001, moveSpread: 0.02, bloom: 0.012, bloomMax: 0.03, recoil: 0.018, kick: 0.07, headMul: 2.2, falloff: [30, 60, 0.6], sound: 'pistol', tracer: 0xffe0e0, adsFov: 0.82, flash: 0xffd0a0, price: 0, desc: 'Reliable peppermint sidearm. Never runs dry.' },
@@ -293,13 +294,12 @@ function reflexSight(g, x, y, z, color, kind = 'dot', size = 1) {
 function vmPistol() {
   // a full-size service pistol: peppermint slide on a red polymer frame
   const g = new THREE.Group();
-  const candy = F.candy(), red = F.poly(0xa8101e), gold = F.brass(), blk = F.gun(), steel = F.steel(), cut = F.paint(0x6a0c16);
+  const candy = F.candy(), red = F.poly(0xa8101e), gold = F.brass(), blk = F.gun(), steel = F.steel(), cut = F.paint(0xb02838);
   // slide: flat top, chamfered nose, cut down at the rear for the hammer
   Mk(g, side([[0.032, 0.036], [0.032, 0.072, 0.004], [0.024, 0.078, 0.003], [-0.2, 0.078, 0.005], [-0.218, 0.068, 0.004], [-0.218, 0.036]], 0.032, 0.004), candy);
   // rear and front cocking serrations on both flanks
   for (const sx of [-1, 1]) {
-    grooves(g, cut, 7, sx * 0.0162, 0.056, -0.002, 0.0055, 0.0014, 0.03, 0.0014);
-    grooves(g, cut, 4, sx * 0.0162, 0.056, -0.19, 0.0055, 0.0014, 0.026, 0.0014);
+    grooves(g, cut, 7, sx * 0.0161, 0.056, -0.002, 0.0055, 0.0012, 0.028, 0.0011);
   }
   // ejection port on the right, with the gold barrel hood showing through it
   Mk(g, RB(0.002, 0.018, 0.05), blk, 0.0158, 0.062, -0.05);
@@ -611,11 +611,18 @@ function vmAurora() {
   mittens(g, [0, -0.05, 0.096], [0, -0.03, -0.3]);
   return { g, muzzle: new THREE.Vector3(0, 0.05, -0.51), sightY: 0.14, hip: [0.26, -0.24, -0.45], ads: -0.34, reticle, glowCore: glow };
 }
+// a gun is dozens of small parts: bake the ones that never move apart into one mesh per
+// finish, leaving out what animates or hides on its own (pump, rocket tip, reticle, mittens)
+function buildGun(id) {
+  const vm = (BUILDERS[id] || vmPistol)();
+  mergeChildren(vm.g, new Set([vm.pump, vm.tip, vm.reticle, ...(vm.g.userData.mitts || [])].filter(Boolean)));
+  return vm;
+}
 const BUILDERS = { pistol: vmPistol, flurry: vmFlurry, bauble: vmBauble, candle: vmCandle, icicle: vmIcicle, rifle: vmRifle, aurora: vmAurora };
 
 // The same gun models for other players' avatars, without the first-person mittens.
 export function worldGun(id) {
-  const vm = (BUILDERS[id] || vmPistol)();
+  const vm = buildGun(id);
   for (const m of vm.g.userData.mitts || []) m.visible = false;
   vm.g.traverse((o) => { if (o.isMesh) o.castShadow = true; });
   const h = vm.g.userData.hands || {};
@@ -632,7 +639,7 @@ export class Arsenal {
     game.vmCamera.add(this.root);
     this.models = {};
     for (const id of WEAPON_ORDER) {
-      const vm = BUILDERS[id]();
+      const vm = buildGun(id);
       vm.s = id === 'pistol' ? 0.85 : 0.72;
       vm.g.scale.setScalar(vm.s);
       vm.g.visible = false;
