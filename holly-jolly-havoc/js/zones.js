@@ -7,11 +7,36 @@ import { ZONES, ZONE_KEYS, DOORS, GROUND, PERK_SPOTS, WALL_BUYS, BOX_SPOTS, POWE
 import { PERKS, PERK_KEYS, PERK_LIMIT } from './perks.js';
 import { WEAPONS, WEAPON_ORDER, worldGun, MAX_WLEVEL, FORGE_COSTS, BOX_WEIGHTS } from './weapons.js';
 import { mat, glowMat, mesh, makePresent, tiledBox, roundedBox, projectUV } from './materials.js';
-import { signTexture } from './world.js';
+import { signTexture, buildHearth } from './world.js';
 import { TX } from './textures.js';
 import { audio } from './audio.js';
 
 export const BOX_COST = 950;
+const FORGE_STAR_Y = 2.45;
+
+// A London-pattern anvil in side view (x along its length, horn towards +x), extruded
+// and then pinched: the waist narrows and the horn tapers to a rounded point.
+function anvilGeometry() {
+  const sh = new THREE.Shape();
+  sh.moveTo(-0.3, 0); sh.lineTo(0.3, 0); sh.lineTo(0.28, 0.06);
+  sh.quadraticCurveTo(0.13, 0.09, 0.12, 0.2); sh.lineTo(0.2, 0.26);
+  sh.quadraticCurveTo(0.38, 0.29, 0.54, 0.355); sh.quadraticCurveTo(0.565, 0.37, 0.54, 0.38);
+  sh.quadraticCurveTo(0.4, 0.42, 0.24, 0.42); sh.lineTo(-0.4, 0.42); sh.lineTo(-0.43, 0.4); sh.lineTo(-0.43, 0.33);
+  sh.lineTo(-0.16, 0.3); sh.quadraticCurveTo(-0.12, 0.12, -0.28, 0.06); sh.lineTo(-0.3, 0);
+  const D = 0.24, g = new THREE.ExtrudeGeometry(sh, { depth: D, steps: 1, curveSegments: 6, bevelEnabled: true, bevelThickness: 0.012, bevelSize: 0.012, bevelSegments: 2 });
+  g.translate(0, 0, -D / 2);
+  const p = g.attributes.position;
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i), y = p.getY(i);
+    let k = 1;
+    if (x > 0.2) k = 1 - Math.min(1, (x - 0.2) / 0.36) * 0.8;
+    else if (y > 0.05 && y < 0.3 && x > -0.17) k = 0.62 + 0.38 * Math.abs(y - 0.17) / 0.13;
+    if (y < 0.05) k = 1.2;
+    p.setZ(i, p.getZ(i) * k);
+  }
+  g.computeVertexNormals();
+  return g;
+}
 const REBUILD_TIME = 0.5;
 const REBUILD_PAY = 10, REBUILD_CAP = 30;    // cookies per board, boards paid per wave
 const hex = (c) => '#' + c.toString(16).padStart(6, '0');
@@ -182,25 +207,38 @@ export class MapState {
 
   buildForge() {
     const s = FORGE_SPOT, g = this.placed(s, 0.25);
-    const stoneM = mat('stone', { color: 0x9aa4b8 });
-    const iron = mat('metal', { color: 0x3a3f48, metalness: 0.7, roughness: 0.35 });
-    // furnace arch behind, anvil in front
-    // (Object3D.add returns the parent, so position the furnace before adding it)
-    const furnace = mesh(tiledBox(3.0, 2.6, 1.1, 1.5), stoneM); furnace.position.set(0, 1.3, -0.25); g.add(furnace);
-    const coalsM = new THREE.MeshStandardMaterial({ color: 0x401008, emissive: 0xff5a10, emissiveIntensity: 0.15, roughness: 0.9 });
-    const mouth = new THREE.Mesh(new THREE.PlaneGeometry(1.4, 0.9), coalsM); mouth.position.set(0, 1.0, 0.31); g.add(mouth);
-    const hood = mesh(new THREE.CylinderGeometry(0.5, 1.2, 1.2, 4), stoneM); hood.position.set(0, 3.2, -0.25); hood.rotation.y = Math.PI / 4; g.add(hood);
-    const base = mesh(new THREE.BoxGeometry(0.6, 0.6, 0.45), iron); base.position.set(0, 0.3, 0.75); g.add(base);
-    const anvil = mesh(new THREE.BoxGeometry(1.1, 0.28, 0.5), iron); anvil.position.set(0, 0.74, 0.75); g.add(anvil);
-    const horn = mesh(new THREE.ConeGeometry(0.16, 0.5, 8), iron); horn.rotation.z = Math.PI / 2; horn.position.set(0.78, 0.76, 0.75); g.add(horn);
+    const stoneM = mat('stone', { color: 0xa8b0c0 });
+    const ironM = mat('gunmetal', { color: 0x9aa0a8, metalness: 0.75, roughness: 0.4 });
+    // a stone furnace around a real firebox, its mouth framed in iron
+    const H = buildHearth({ z: -0.25, w: 2.6, h: 2.3, d: 1.1, ow: 1.2, oh: 0.75, oy: 0.55, depth: 0.6, body: stoneM, tile: 1.2 });
+    g.add(H.group);
+    const coalsM = H.emberM; coalsM.emissiveIntensity = 0.15;
+    const flames = H.flames; flames.visible = false;
+    const bar = (w, h, x, y) => { const m = mesh(projectUV(roundedBox(w, h, 0.08, 0.02), 0.25), ironM); m.position.set(x, y, 0.33); g.add(m); };
+    bar(1.44, 0.12, 0, 1.36); bar(1.44, 0.08, 0, 0.53);
+    for (const e of [-1, 1]) bar(0.12, 0.9, e * 0.66, 0.92);
+    for (const e of [-1, 1]) { const rivet = mesh(new THREE.SphereGeometry(0.025, 8, 6), ironM); rivet.position.set(e * 0.55, 1.36, 0.38); g.add(rivet); }
+    // a sloping hood gathers the smoke into a chimney up through the roof
+    const ceil = ZONES[zoneAt(s.x, s.z)]?.ceil ?? 7;
+    const hoodGeo = new THREE.CylinderGeometry(0.62, 1.95, 1.0, 4, 1); hoodGeo.rotateY(Math.PI / 4); hoodGeo.scale(1, 1, 0.58);
+    const hood = mesh(projectUV(hoodGeo.toNonIndexed(), 1.2), stoneM); hood.position.set(0, 2.8, -0.25); g.add(hood);
+    const stackH = ceil - 0.25 - 3.3;
+    const stack = mesh(tiledBox(0.9, stackH, 0.72, 1.2), stoneM); stack.position.set(0, 3.3 + stackH / 2, -0.25); g.add(stack);
+    const ledge = mesh(projectUV(roundedBox(2.8, 0.1, 1.24, 0.03), 1.2), stoneM); ledge.position.set(0, 2.33, -0.25); g.add(ledge);
+    // the anvil: a cast profile with a tapering horn and narrow waist, on an oak stump
+    const stump = new THREE.Mesh(new THREE.CylinderGeometry(0.27, 0.32, 0.5, 16), [mat('bark'), mat('walnut', { color: 0xc8a070 }), mat('walnut', { color: 0xc8a070 })]);
+    stump.castShadow = stump.receiveShadow = true; stump.position.set(0, 0.25, 0.85); g.add(stump);
+    const anvil = mesh(projectUV(anvilGeometry(), 0.25), ironM); anvil.position.set(0, 0.5, 0.85); g.add(anvil);
+    const handle = mesh(new THREE.CylinderGeometry(0.018, 0.022, 0.38, 8), mat('walnut')); handle.rotation.set(0, 0.5, Math.PI / 2); handle.position.set(-0.12, 0.96, 0.9); g.add(handle);
+    const head = mesh(projectUV(roundedBox(0.07, 0.07, 0.17, 0.012), 0.25), ironM); head.rotation.y = 0.5; head.position.set(-0.29, 0.97, 0.99); g.add(head);
     const starM = new THREE.MeshStandardMaterial({ color: 0xffd84a, emissive: 0xffc030, emissiveIntensity: 0.1, metalness: 0.6, roughness: 0.3 });
     const shape = new THREE.Shape();
     for (let i = 0; i < 10; i++) { const a = (i / 10) * Math.PI * 2 + Math.PI / 2, rr = i % 2 ? 0.16 : 0.38; if (i === 0) shape.moveTo(Math.cos(a) * rr, Math.sin(a) * rr); else shape.lineTo(Math.cos(a) * rr, Math.sin(a) * rr); }
-    const geo = new THREE.ExtrudeGeometry(shape, { depth: 0.08, bevelEnabled: true, bevelSize: 0.03, bevelThickness: 0.03, bevelSegments: 1 }); geo.center();
-    const star = new THREE.Mesh(geo, starM); star.position.set(0, 2.1, 0.75); star.userData.dynamic = true; g.add(star);
-    const sign = new THREE.Mesh(new THREE.PlaneGeometry(1.8, 0.55), new THREE.MeshBasicMaterial({ map: signTexture('STAR FORGE', `from ${FORGE_COSTS[0].toLocaleString()} cookies`, { w: 512, h: 160, bg: '#1a2238', fg: '#ffe9a0', accent: '#8fd8ff' }), toneMapped: false }));
-    sign.position.set(0, 2.55, 0.31); g.add(sign);
-    this.forge = { star, coalsM, starM, busy: 0 };
+    const geo = new THREE.ExtrudeGeometry(shape, { depth: 0.08, bevelEnabled: true, bevelSize: 0.03, bevelThickness: 0.03, bevelSegments: 2 }); geo.center();
+    const star = new THREE.Mesh(geo, starM); star.position.set(0, FORGE_STAR_Y, 0.85); star.userData.dynamic = true; g.add(star);
+    const sign = new THREE.Mesh(new THREE.PlaneGeometry(1.6, 0.46), new THREE.MeshBasicMaterial({ map: signTexture('STAR FORGE', `from ${FORGE_COSTS[0].toLocaleString()} cookies`, { w: 512, h: 148, bg: '#1a2238', fg: '#ffe9a0', accent: '#8fd8ff' }), toneMapped: false }));
+    sign.position.set(0, 1.82, 0.31); g.add(sign);
+    this.forge = { star, coalsM, starM, flames, busy: 0 };
     this.footprint(s, 3.0, 1.6, 2.6);
     this.station('forge', s);
   }
@@ -327,6 +365,7 @@ export class MapState {
     this.power.lampM.color.setHex(on ? 0x30ff60 : 0xff3030); this.power.lampM.emissive.setHex(on ? 0x20ff50 : 0xff2020);
     for (const s of this.stations) if (s.kind === 'perk') { const lit = on || !PERKS[s.perk].power; s.mats[0].emissiveIntensity = lit ? 0.9 : 0.14; s.mats[1].emissiveIntensity = lit ? 2.2 : 0.05; }
     this.forge.coalsM.emissiveIntensity = on ? 2.5 : 0.15;
+    this.forge.flames.visible = on;
     this.forge.starM.emissiveIntensity = on ? 1.6 : 0.1;
     if (on && !instant) {
       audio.play('powerOn', { vol: 1.2 });
@@ -595,7 +634,7 @@ export class MapState {
     g.quest?.update(dt);
     const F = this.forge;
     F.star.rotation.y += dt * (F.busy > 0 ? 9 : this.powered ? 1.2 : 0.2);
-    F.star.position.y = 2.1 + Math.sin(g.time * 2) * 0.06 + (F.busy > 0 ? Math.sin(F.busy * Math.PI / 1.4) * 0.4 : 0);
+    F.star.position.y = FORGE_STAR_Y + Math.sin(g.time * 2) * 0.06 + (F.busy > 0 ? Math.sin(F.busy * Math.PI / 1.4) * 0.4 : 0);
     if (F.busy > 0) { F.busy -= dt; F.coalsM.emissiveIntensity = 2.5 + Math.random() * 2; } else if (this.powered) F.coalsM.emissiveIntensity = 2.2 + Math.sin(g.time * 3) * 0.3;
     if (g.state === 'playing') {
       this.interact(dt);

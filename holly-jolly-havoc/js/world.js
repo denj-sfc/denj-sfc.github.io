@@ -172,54 +172,8 @@ export function buildWorld(scene, quality = 2) {
     bulb.position.set(x, y - 0.12, z); scene.add(bulb);
   };
 
-  // A fire set in a real opening: the block is built around a sooty recess holding an
-  // ember bed, a few logs and flickering tongues of flame. In its own frame the front
-  // faces +z; rotY turns it to face the room. ow × oh is the opening, oy its sill height.
-  const sootM = mat('brick', { color: 0x30241e, roughness: 1 });
-  const barkM = mat('bark', { color: 0x8a7a6a });
-  const charM = mat(null, { color: 0x1c120c, roughness: 1 });
   W.embers = [];
-  function hearth({ x, z, rotY = 0, w, h, d, ow, oh, oy = 0, depth, body, tile = 1.5 }) {
-    const g = new THREE.Group(); g.position.set(x, 0, z); g.rotation.y = rotY; scene.add(g);
-    const zf = d / 2, zr = zf - depth, cz = (zf + zr) / 2, side = (w - ow) / 2;
-    const o = { tile, collide: false, parent: g };
-    addBox(w, h, d - depth, 0, 0, (zr - d / 2) / 2, body, o);
-    for (const e of [-1, 1]) addBox(side, h, depth, e * (ow + side) / 2, 0, cz, body, o);
-    if (oy > 0) addBox(ow, oy, depth, 0, 0, cz, body, o);
-    addBox(ow, h - oy - oh, depth, 0, oy + oh, cz, body, o);
-    // soot-blackened lining
-    const lin = (gw, gh, px, py, pz, rx, ry) => { const m = mesh(scaleUV(new THREE.PlaneGeometry(gw, gh), gw / tile, gh / tile), sootM, { cast: false }); m.position.set(px, py, pz); m.rotation.set(rx, ry, 0); g.add(m); };
-    lin(ow, oh, 0, oy + oh / 2, zr + 0.004, 0, 0);
-    for (const e of [-1, 1]) lin(depth, oh, e * (ow / 2 - 0.004), oy + oh / 2, cz, 0, -e * Math.PI / 2);
-    lin(ow, depth, 0, oy + oh - 0.004, cz, Math.PI / 2, 0);
-    lin(ow, depth, 0, oy + 0.004, cz, -Math.PI / 2, 0);
-    // glowing ember bed
-    const emberM = new THREE.MeshStandardMaterial({ map: TX.embers, emissiveMap: TX.embers_e, emissive: 0xffffff, emissiveIntensity: 2, roughness: 1 });
-    W.embers.push(emberM);
-    const bed = mesh(new THREE.PlaneGeometry(ow * 0.8, depth * 0.7), emberM, { cast: false });
-    bed.rotation.x = -Math.PI / 2; bed.position.set(0, oy + 0.012, cz); g.add(bed);
-    // logs, charred at the ends
-    const lr = Math.min(0.08, oh * 0.08);
-    const log = (len, px, py, pz, ry, rz = 0) => {
-      const m = new THREE.Mesh(new THREE.CylinderGeometry(lr, lr * 1.1, len, 10), [barkM, charM, charM]);
-      m.castShadow = true; m.rotation.set(0, ry, Math.PI / 2 + rz); m.position.set(px, py, pz); g.add(m);
-    };
-    log(ow * 0.7, 0, oy + lr, cz - depth * 0.12, 0.12);
-    log(ow * 0.62, 0.05, oy + lr, cz + depth * 0.15, -0.1);
-    log(ow * 0.55, -0.05, oy + lr * 2.6, cz, 0.5, 0.1);
-    // tongues of flame: crossed pairs of planes, each with its own flicker
-    const n = Math.max(3, Math.round(ow / 0.32)), fw = ow * 0.42, fh = oh * 0.82;
-    for (let i = 0; i < n; i++) {
-      const fx = (i / (n - 1) - 0.5) * ow * 0.62, s = 0.75 + ((i * 37) % 10) / 20;
-      const geo = new THREE.PlaneGeometry(fw * s, fh * s); geo.translate(0, fh * s / 2, 0);
-      for (const a of [-0.55, 0.55]) {
-        const f = new THREE.Mesh(geo, flameMaterial(i * 0.37 + (a > 0 ? 0.5 : 0), 1.5));
-        f.position.set(fx, oy + lr, cz + (a > 0 ? 0.03 : -0.03)); f.rotation.y = a; f.renderOrder = 5;
-        f.userData.dynamic = true; g.add(f);
-      }
-    }
-    return g;
-  }
+  const hearth = (o) => { const { group, emberM } = buildHearth(o); scene.add(group); W.embers.push(emberM); return group; };
 
   // ---------------------------------------------------------------- walls between zones
   const stone = mat('stone', { roughness: 0.9 });
@@ -469,7 +423,10 @@ export function buildWorld(scene, quality = 2) {
       }
       // candles on stands either side of the forge
       for (const cx of [19.5, 28.5]) {
-        addBox(0.5, 1.1, 0.5, cx, 0.25, -34.6, mat('gold', { metalness: 0.8, roughness: 0.3 }), { tile: 0 });
+        // turned brass candle stand
+        const prof = [[0, 0], [0.26, 0], [0.26, 0.04], [0.2, 0.08], [0.1, 0.14], [0.06, 0.22], [0.05, 0.8], [0.08, 0.84], [0.05, 0.9], [0.06, 1.0], [0.24, 1.05], [0.26, 1.1], [0, 1.1]];
+        const stand = mesh(new THREE.LatheGeometry(prof.map(([r, y]) => new THREE.Vector2(r, y)), 32), mat('gold', { metalness: 1, roughness: 0.25 }));
+        stand.position.set(cx, 0.25, -34.6); scene.add(stand); addCyl(cx, -34.6, 0.26, 1.1, 0.25);
         for (let i = 0; i < 3; i++) {
           const cnd = mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.3, 8), mat(null, { color: 0xfff4e0 }));
           cnd.position.set(cx - 0.15 + i * 0.15, 1.5, -34.6); scene.add(cnd);
@@ -495,19 +452,36 @@ export function buildWorld(scene, quality = 2) {
       addBox(3.3, 0.2, 1.3, -17, 2.2, 13.0, darkWood, { collide: false });
       for (let i = 0; i < 4; i++) { const sk = mesh(new THREE.BoxGeometry(0.3, 0.45, 0.06), mat('knit', { color: [0xc0182a, 0x1d8a44, 0xffffff, 0xc0182a][i] })); sk.position.set(-18.2 + i * 0.8, 1.95, 13.7); scene.add(sk); }
       pointLight(-17, 1.2, 14.4, 0xff9040, 22, 16, { flicker: 0.35 });
-      // table, benches, rug, bunks
+      // table, benches, rug
       addBox(2.6, 0.8, 1.1, -21, 0, 18.5, darkWood, { tile: 1.2 });
       for (const e of [-1, 1]) addBox(2.4, 0.45, 0.4, -21, 0, 18.5 + e * 0.95, darkWood, { tile: 1.2 });
       const rug = mesh(new THREE.CircleGeometry(2.4, 32), mat('knit', { color: 0xb02a2a, polygonOffset: true, polygonOffsetFactor: -4 }), { cast: false });
       rug.rotation.x = -Math.PI / 2; rug.position.set(-17, 0.02, 17); scene.add(rug);
       // bunks along the back wall, west of the window, leaving the east end for the sweater rack
-      for (const bx of [-34.1, -31]) {
-        addBox(2.2, 0.5, 1.0, bx, 0, 35, darkWood, { tile: 1.2 });
-        addBox(2.2, 0.2, 1.0, bx, 1.6, 35, darkWood, { collide: false });
-        for (const y of [0.5, 1.8]) { const m = mesh(new THREE.BoxGeometry(2.0, 0.18, 0.85), mat('felt', { color: y < 1 ? 0x2a5aa0 : 0x1d7a44 })); m.position.set(bx, y + 0.09, 35); scene.add(m); }
-        for (const e of [-1, 1]) addBox(0.12, 2.1, 0.12, bx + e * 1.05, 0, 34.5, darkWood, { collide: false });
-        W.addCollider(bx, 0.5, 35, 2.2, 1.6, 1.0);
-      }
+      // Free-standing bunk beds: four posts, two slatted decks with mattresses, pillows
+      // and blankets, a guard rail on the top bunk and a ladder at the open end.
+      const bunkWood = mat('walnut', { color: 0xb08060, roughness: 0.7 });
+      const sheetM = mat('felt', { color: 0xf0ece4 });
+      const BZ = 34.75, BL = 2.2, BD = 1.0;
+      const part = (w, h, d, x, y, z, m, r = 0.015) => { const o = mesh(projectUV(roundedBox(w, h, d, r), 0.6), m); o.position.set(x, y, z); scene.add(o); return o; };
+      [[-33.9, 0x2a5aa0, 0x1d7a44], [-30.9, 0xb02a2a, 0x2a5aa0]].forEach(([bx, c1, c2]) => {
+        for (const ex of [-1, 1]) for (const ez of [-1, 1]) part(0.09, 2.15, 0.09, bx + ex * (BL / 2 - 0.045), 1.075, BZ + ez * (BD / 2 - 0.045), bunkWood);
+        for (const [y, blanket] of [[0.38, c1], [1.55, c2]]) {
+          // side rails and end boards, then the mattress, sheet, pillow and folded-back blanket
+          for (const ez of [-1, 1]) part(BL - 0.1, 0.14, 0.05, bx, y, BZ + ez * (BD / 2 - 0.05), bunkWood);
+          for (const ex of [-1, 1]) part(0.05, 0.3, BD - 0.1, bx + ex * (BL / 2 - 0.05), y + 0.08, BZ, bunkWood);
+          part(BL - 0.16, 0.14, BD - 0.14, bx, y + 0.12, BZ, sheetM, 0.05);
+          part(0.36, 0.1, BD * 0.6, bx - BL / 2 + 0.3, y + 0.23, BZ, sheetM, 0.045);
+          part(BL * 0.62, 0.05, BD - 0.1, bx + BL * 0.17, y + 0.205, BZ, mat('knit', { color: blanket }), 0.02);
+        }
+        // guard rail along the top bunk's open side
+        part(BL - 0.5, 0.06, 0.05, bx - 0.2, 1.9, BZ - BD / 2 + 0.045, bunkWood);
+        // ladder at the east end
+        const lx = bx + BL / 2 - 0.3, lz = BZ - BD / 2 - 0.06;
+        for (const e of [-1, 1]) part(0.05, 1.9, 0.05, lx + e * 0.17, 0.95, lz, bunkWood, 0.01);
+        for (let k = 0; k < 4; k++) { const rung = mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.34, 8), bunkWood); rung.rotation.z = Math.PI / 2; rung.position.set(lx, 0.45 + k * 0.38, lz); scene.add(rung); }
+        W.addCollider(bx, 0, BZ, BL, 2.15, BD);
+      });
       // antlers over the fireplace
       const ant = mat(null, { color: 0xe8dcc0, roughness: 0.6 });
       for (const e of [-1, 1]) for (let i = 0; i < 3; i++) { const a = mesh(new THREE.CylinderGeometry(0.03, 0.04, 0.5, 5), ant); a.position.set(-17 + e * (0.25 + i * 0.12), 3.4 + i * 0.12, 13.25); a.rotation.z = -e * (0.6 + i * 0.3); scene.add(a); }
@@ -534,19 +508,18 @@ export function buildWorld(scene, quality = 2) {
       // a kick plinth along the floor
       addBox(9.02, 0.1, 1.0, 20.5, 0, 21.04, mat('walnut', { color: 0x6a5040 }), { collide: false, tile: 2 });
       addBox(1.0, 0.1, 6.02, 28.54, 0, 24.5, mat('walnut', { color: 0x6a5040 }), { collide: false, tile: 2 });
-      const icing = [0xffffff, 0xff9ad0, 0x9ad8ff, 0xfff0a0];
-      for (let i = 0; i < 6; i++) {
-        const cake = mesh(new THREE.CylinderGeometry(0.32, 0.32, 0.36, 18), mat(null, { color: icing[i % 4], roughness: 0.35 }));
-        cake.position.set(17 + i * 1.4, 1.26, 21); scene.add(cake);
-        const cherry = mesh(new THREE.SphereGeometry(0.07, 8, 6), mat(null, { color: 0xd01020, roughness: 0.2 })); cherry.position.set(17 + i * 1.4, 1.5, 21); scene.add(cherry);
-      }
+      const cakes = [
+        { icing: 0xfdf8f0, glaze: 0x3a1a0c, cut: true, choc: true }, { icing: 0xffb8d8, glaze: null }, { icing: 0xbfe6ff, glaze: 0xffffff, cut: true },
+        { icing: 0xfff0b8, glaze: 0xc8762a }, { icing: 0xc8f0d8, glaze: 0xff7aa8, cut: true }, { icing: 0xe4d0ff, glaze: null },
+      ];
+      cakes.forEach((c, i) => { const ck = makeCake(31 + i, { r: 0.3 - (i % 2) * 0.04, h: 0.3 + (i % 3) * 0.04, ...c }); ck.position.set(17 + i * 1.4, 1.08, 21); ck.rotation.y = (i % 3 - 1) * 0.3; scene.add(ck); });
       // giant cookies on the walls and flour sacks
       const cookieM = mat('ginger', { color: 0xf0c890 });
       for (const [gx, gz, ry] of [[13, 30, Math.PI / 2], [35, 26.5, -Math.PI / 2], [20, 12.6, 0], [30, 12.6, 0]]) {
         const ck = mesh(new THREE.CylinderGeometry(0.8, 0.8, 0.12, 24), cookieM); ck.rotation.set(Math.PI / 2, 0, ry); ck.position.set(gx, 3, gz); scene.add(ck);
         for (let i = 0; i < 5; i++) { const ch = mesh(new THREE.SphereGeometry(0.09, 6, 4), mat(null, { color: 0x3a1a0a })); ch.position.set(gx + (gz === 12.6 ? (rnd() - 0.5) * 1 : 0), 3 + (rnd() - 0.5) * 1, gz + (gz === 12.6 ? 0.08 : (rnd() - 0.5) * 1)); scene.add(ch); }
       }
-      for (let i = 0; i < 4; i++) { const sack = mesh(new THREE.SphereGeometry(0.45, 12, 8), mat('felt', { color: 0xe8dcc8 })); sack.scale.set(1, 1.3, 0.8); sack.position.set(33.6, 0.55, 33.5 - i * 0.95); scene.add(sack); }
+      for (let i = 0; i < 4; i++) { const sack = makeSack({ r: 0.4, h: 1.05 - (i % 2) * 0.12, color: 0xfffaf2, flat: 0.72, lump: 0.05, seed: 40 + i, label: true, weave: 0.07, lean: (i % 2 ? 0.08 : -0.06) }); sack.position.set(33.7, 0, 33.5 - i * 0.95); sack.rotation.set(0, -Math.PI / 2 + (i - 1.5) * 0.12, (i % 2 ? 1 : -1) * 0.05); scene.add(sack); }
       W.addCollider(33.6, 0, 32.1, 1.0, 1.2, 4);
       // stripes at 45°: UVs stretched to the pillar's real height-to-girth ratio
       for (const [px, pz] of [[18, 29], [31, 29]]) { const cane = mesh(scaleUV(new THREE.CylinderGeometry(0.3, 0.3, Z.ceil, 32), 1, Z.ceil / (Math.PI * 0.6)), candy); cane.position.set(px, Z.ceil / 2, pz); scene.add(cane); addCyl(px, pz, 0.32, Z.ceil); }
@@ -757,11 +730,12 @@ export function buildWorld(scene, quality = 2) {
     const g = new THREE.Group();
     g.position.set(x, 0, z); g.rotation.y = rot;
     scene.add(g);
-    const red = mat(null, { color: 0xb3121f, roughness: 0.4, metalness: 0.2 });
-    const gold = mat('gold', { roughness: 0.3, metalness: 0.8 });
-    const body = mesh(new THREE.BoxGeometry(3.6, 0.8, 1.8), red);
+    // lacquered red coachwork with gold trim
+    const red = mat('paint', { color: 0xc8202c, roughness: 0.3, metalness: 0.1, clearcoat: 1, clearcoatRoughness: 0.06 });
+    const gold = mat('gold', { roughness: 0.25, metalness: 1 });
+    const body = mesh(projectUV(roundedBox(3.6, 0.8, 1.8, 0.07, 3), 1), red);
     body.position.set(0, 0.75, 0); g.add(body);
-    const back = mesh(new THREE.BoxGeometry(0.4, 1.3, 1.8), red);
+    const back = mesh(projectUV(roundedBox(0.4, 1.3, 1.8, 0.1, 3), 1), red);
     back.position.set(-1.7, 1.2, 0); g.add(back);
     const curl = mesh(new THREE.TorusGeometry(0.5, 0.18, 8, 16, Math.PI * 1.3), red);
     curl.position.set(1.8, 1.0, 0); curl.rotation.z = -0.6; curl.scale.z = 4.5; g.add(curl);
@@ -775,10 +749,11 @@ export function buildWorld(scene, quality = 2) {
         st.position.set(px, 0.27, s); g.add(st);
       }
     }
-    const trim = mesh(new THREE.BoxGeometry(3.65, 0.1, 1.85), gold);
+    const trim = mesh(projectUV(roundedBox(3.66, 0.08, 1.86, 0.03), 0.5), gold);
     trim.position.set(0, 1.15, 0); g.add(trim);
-    const sack = mesh(new THREE.SphereGeometry(0.8, 14, 10), mat('felt', { color: 0x8a5a3a }));
-    sack.position.set(-0.6, 1.6, 0); sack.scale.set(1, 0.9, 0.9); g.add(sack);
+    // Santa's sack, bulging with presents and tied with gold cord
+    const sack = makeSack({ r: 0.62, h: 1.25, color: 0xd04848, flat: 0.85, lump: 0.13, seed: 7, tie: 0xffd060 });
+    sack.position.set(-0.75, 1.1, 0); sack.rotation.set(0.12, 0.4, 0.18); g.add(sack);
     for (let i = 0; i < 4; i++) {
       const p = makePresent(0.4, 0.4, 0.4, i);
       p.position.set(0.4 + (i % 2) * 0.5, 1.15, -0.4 + Math.floor(i / 2) * 0.7); p.rotation.y = rnd() * 3;
@@ -906,6 +881,169 @@ export function buildWorld(scene, quality = 2) {
 }
 
 // ------------------------------------------------------------------ pine tree model
+// A fire set in a real opening: the block is built around a sooty recess holding an
+// ember bed, a few logs and flickering tongues of flame. In its own frame the front
+// faces +z; rotY turns it to face the room. ow × oh is the opening, oy its sill height.
+let hearthM = null;
+export function buildHearth({ x = 0, y = 0, z = 0, rotY = 0, w, h, d, ow, oh, oy = 0, depth, body, tile = 1.5 }) {
+  if (!hearthM) hearthM = { soot: mat('brick', { color: 0x30241e, roughness: 1 }), bark: mat('bark', { color: 0x8a7a6a }), char: mat(null, { color: 0x1c120c, roughness: 1 }) };
+  const { soot: sootM, bark: barkM, char: charM } = hearthM;
+  const g = new THREE.Group(); g.position.set(x, y, z); g.rotation.y = rotY;
+  const addBox = (bw, bh, bd, px, py, pz, m) => { const b = mesh(tiledBox(bw, bh, bd, tile), m); b.position.set(px, py + bh / 2, pz); g.add(b); return b; };
+  const zf = d / 2, zr = zf - depth, cz = (zf + zr) / 2, side = (w - ow) / 2;
+  addBox(w, h, d - depth, 0, 0, (zr - d / 2) / 2, body);
+  for (const e of [-1, 1]) addBox(side, h, depth, e * (ow + side) / 2, 0, cz, body);
+  if (oy > 0) addBox(ow, oy, depth, 0, 0, cz, body);
+  addBox(ow, h - oy - oh, depth, 0, oy + oh, cz, body);
+  // soot-blackened lining
+  const lin = (gw, gh, px, py, pz, rx, ry) => { const m = mesh(scaleUV(new THREE.PlaneGeometry(gw, gh), gw / tile, gh / tile), sootM, { cast: false }); m.position.set(px, py, pz); m.rotation.set(rx, ry, 0); g.add(m); };
+  lin(ow, oh, 0, oy + oh / 2, zr + 0.004, 0, 0);
+  for (const e of [-1, 1]) lin(depth, oh, e * (ow / 2 - 0.004), oy + oh / 2, cz, 0, -e * Math.PI / 2);
+  lin(ow, depth, 0, oy + oh - 0.004, cz, Math.PI / 2, 0);
+  lin(ow, depth, 0, oy + 0.004, cz, -Math.PI / 2, 0);
+  // glowing ember bed
+  const emberM = new THREE.MeshStandardMaterial({ map: TX.embers, emissiveMap: TX.embers_e, emissive: 0xffffff, emissiveIntensity: 2, roughness: 1 });
+  const bed = mesh(new THREE.PlaneGeometry(ow * 0.8, depth * 0.7), emberM, { cast: false });
+  bed.rotation.x = -Math.PI / 2; bed.position.set(0, oy + 0.012, cz); g.add(bed);
+  // logs, charred at the ends
+  const lr = Math.min(0.08, oh * 0.08);
+  const log = (len, px, py, pz, ry, rz = 0) => {
+    const m = new THREE.Mesh(new THREE.CylinderGeometry(lr, lr * 1.1, len, 10), [barkM, charM, charM]);
+    m.castShadow = true; m.rotation.set(0, ry, Math.PI / 2 + rz); m.position.set(px, py, pz); g.add(m);
+  };
+  log(ow * 0.7, 0, oy + lr, cz - depth * 0.12, 0.12);
+  log(ow * 0.62, 0.05, oy + lr, cz + depth * 0.15, -0.1);
+  log(ow * 0.55, -0.05, oy + lr * 2.6, cz, 0.5, 0.1);
+  // tongues of flame: crossed pairs of planes, each with its own flicker
+  const flames = new THREE.Group(); g.add(flames);
+  const n = Math.max(3, Math.round(ow / 0.32)), fw = ow * 0.42, fh = oh * 0.82;
+  for (let i = 0; i < n; i++) {
+    const fx = (i / (n - 1) - 0.5) * ow * 0.62, s = 0.75 + ((i * 37) % 10) / 20;
+    const geo = new THREE.PlaneGeometry(fw * s, fh * s); geo.translate(0, fh * s / 2, 0);
+    for (const a of [-0.55, 0.55]) {
+      const f = new THREE.Mesh(geo, flameMaterial(i * 0.37 + (a > 0 ? 0.5 : 0), 1.5));
+      f.position.set(fx, oy + lr, cz + (a > 0 ? 0.03 : -0.03)); f.rotation.y = a; f.renderOrder = 5;
+      f.userData.dynamic = true; flames.add(f);
+    }
+  }
+  return { group: g, emberM, flames };
+}
+
+// ---------------------------------------------------------------- cakes and sacks
+// A layer cake on a porcelain plate: frosted sides, a glossy glaze dripping over the
+// rim, piped rosettes with cherries, a beaded border, and (if cut) a wedge missing so
+// the sponge and filling show.
+let rosetteGeo = null;
+function rosette() {
+  if (rosetteGeo) return rosetteGeo;
+  const pts = [[0, 0], [0.03, 0.002], [0.034, 0.013], [0.027, 0.028], [0.016, 0.04], [0.006, 0.05], [0, 0.054]].map(([x, y]) => new THREE.Vector2(x, y));
+  const g = new THREE.LatheGeometry(pts, 24), p = g.attributes.position;
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i), y = p.getY(i), z = p.getZ(i), a = Math.atan2(x, z), k = 1 + 0.18 * Math.cos(a * 8 + y * 90);
+    p.setXYZ(i, x * k, y, z * k);
+  }
+  g.computeVertexNormals();
+  return (rosetteGeo = g);
+}
+export function makeCake(seed, { r = 0.3, h = 0.3, icing = 0xffffff, glaze = null, cut = false, choc = false } = {}) {
+  const rnd = mulberry32(seed), g = new THREE.Group();
+  const frost = mat('frosting', { color: icing, roughness: 0.5, clearcoat: 0.2, clearcoatRoughness: 0.4 });
+  const glazeM = glaze === null ? frost : mat(null, { color: glaze, roughness: 0.15, clearcoat: 1, clearcoatRoughness: 0.05 });
+  const plate = mesh(new THREE.CylinderGeometry(r * 1.28, r * 1.12, 0.02, 48), mat(null, { color: 0xf5f3ef, roughness: 0.12, clearcoat: 1, clearcoatRoughness: 0.03 }));
+  plate.position.y = 0.01; g.add(plate);
+  const y0 = 0.02, cw = cut ? 0.95 : 0, t0 = cw / 2, tl = Math.PI * 2 - cw;
+  const body = new THREE.Mesh(scaleUV(new THREE.CylinderGeometry(r, r, h, 64, 1, false, t0, tl), 2, 1), [frost, glazeM, frost]);
+  body.castShadow = body.receiveShadow = true; body.position.y = y0 + h / 2; g.add(body);
+  if (cut) {
+    // the two cut faces, centre to rim, sponge texture u outward and v upward
+    const spongeM = mat(choc ? 'sponge_choc' : 'sponge', { roughness: 0.85, side: THREE.DoubleSide });
+    for (const a of [t0, t0 + tl]) {
+      const geo = new THREE.PlaneGeometry(r, h); geo.translate(r / 2, 0, 0);
+      const f = mesh(geo, spongeM); f.position.y = y0 + h / 2; f.rotation.y = a - Math.PI / 2; g.add(f);
+    }
+  }
+  // glaze running down over the rim in drips of different lengths
+  if (glaze !== null) {
+    const dh = 0.11, drips = Array.from({ length: 9 }, () => [rnd() * Math.PI * 2, 0.4 + rnd() * 0.6, 0.06 + rnd() * 0.08]);
+    const L = (a) => { let m = 0.22; for (const [c, amp, w] of drips) { let d = Math.abs(a - c); d = Math.min(d, Math.PI * 2 - d); m = Math.max(m, amp * Math.exp(-((d / w) ** 2))); } return m; };
+    const geo = new THREE.CylinderGeometry(r * 1.012, r * 1.012, dh, 96, 6, true, t0, tl), p = geo.attributes.position;
+    for (let i = 0; i < p.count; i++) {
+      const x = p.getX(i), y = p.getY(i), z = p.getZ(i), t = (dh / 2 - y) / dh, a = Math.atan2(x, z);
+      const swell = 1 + 0.01 * Math.sin(Math.PI * t);
+      p.setXYZ(i, x * swell, dh / 2 - t * dh * L(a), z * swell);
+    }
+    geo.computeVertexNormals();
+    const ring = mesh(geo, glazeM); ring.position.y = y0 + h - dh / 2 + 0.002; g.add(ring);
+  }
+  // rosettes round the top, some with a cherry; beads round the foot
+  const piped = mat('frosting', { color: glaze === null ? 0xffffff : icing, roughness: 0.45 });
+  const n = 12, ros = new THREE.InstancedMesh(rosette(), piped, n), m4 = new THREE.Matrix4();
+  let k = 0;
+  const cherryM = mat(null, { color: 0xb00a1a, roughness: 0.15, clearcoat: 1, clearcoatRoughness: 0.03 }), stemM = mat(null, { color: 0x5a4020, roughness: 0.8 });
+  for (let i = 0; i < n; i++) {
+    const a = t0 + (i + 0.5) / n * tl;
+    if (cut && (a < t0 + 0.15 || a > t0 + tl - 0.15)) continue;
+    const x = Math.sin(a) * r * 0.8, z = Math.cos(a) * r * 0.8;
+    m4.makeRotationY(rnd() * 6); m4.setPosition(x, y0 + h, z); ros.setMatrixAt(k++, m4);
+    if (i % 3 === 0) {
+      const ch = mesh(new THREE.SphereGeometry(0.026, 14, 10), cherryM); ch.position.set(x, y0 + h + 0.07, z); g.add(ch);
+      const st = mesh(new THREE.CylinderGeometry(0.003, 0.003, 0.06, 4), stemM); st.position.set(x + 0.008, y0 + h + 0.115, z); st.rotation.z = -0.35; g.add(st);
+    }
+  }
+  ros.count = k; ros.castShadow = true; g.add(ros);
+  const nb = Math.round(tl * r / 0.032), beads = new THREE.InstancedMesh(new THREE.SphereGeometry(0.017, 10, 6), piped, nb);
+  for (let i = 0; i < nb; i++) { const a = t0 + (i + 0.5) / nb * tl; m4.makeScale(1, 0.85, 1); m4.setPosition(Math.sin(a) * (r + 0.004), y0 + 0.012, Math.cos(a) * (r + 0.004)); beads.setMatrixAt(i, m4); }
+  g.add(beads);
+  return g;
+}
+
+// A tied sack of hessian: a lathe profile (base, bulging body, gathered neck, ruffled
+// top) squashed flat a little and pushed into lumps by whatever is inside.
+function sackShape(r, h, flat, lump, seed, lean = 0) {
+  const q = mulberry32(seed), ph = [q() * 6, q() * 6, q() * 6];
+  return (x, y, z) => {
+    const a = Math.atan2(x, z), t = y / h;
+    let k = 1;
+    if (t < 0.86) k += lump * Math.sin(Math.PI * Math.min(1, t / 0.86)) * (Math.sin(a * 3 + ph[0] + t * 5) * 0.5 + Math.sin(a * 5 + ph[1] - t * 7) * 0.3 + Math.sin(a * 2 + ph[2] + t * 11) * 0.2);
+    else if (t > 0.9) k += 0.22 * Math.sin(a * 9 + ph[0]) * smoothstep((t - 0.9) / 0.1);
+    // slumped: the base spreads a little and the top sags to one side
+    k *= 1 + 0.08 * Math.max(0, 1 - t / 0.3);
+    return [x * k + lean * h * t * t, y * (1 - 0.06 * t), z * k * flat];
+  };
+}
+const smoothstep = (t) => { t = Math.min(1, Math.max(0, t)); return t * t * (3 - 2 * t); };
+let flourDecal = null;
+export function makeSack({ r = 0.45, h = 1.1, color = 0xffffff, flat = 0.8, lump = 0.06, seed = 1, tie = 0x6a5030, label = false, weave = 0.12, lean = 0 } = {}) {
+  const g = new THREE.Group();
+  const prof = [[0, 0], [0.7, 0], [0.92, 0.04], [1, 0.16], [1, 0.42], [0.93, 0.6], [0.76, 0.74], [0.5, 0.83], [0.27, 0.87], [0.21, 0.895], [0.27, 0.94], [0.38, 0.99], [0.4, 1.0], [0.3, 0.985], [0.15, 0.95], [0, 0.94]];
+  const geo = new THREE.LatheGeometry(prof.map(([x, y]) => new THREE.Vector2(x * r, y * h)), 40);
+  const f = sackShape(r, h, flat, lump, seed, lean), p = geo.attributes.position;
+  for (let i = 0; i < p.count; i++) { const v = f(p.getX(i), p.getY(i), p.getZ(i)); p.setXYZ(i, v[0], v[1], v[2]); }
+  geo.computeVertexNormals();
+  scaleUV(geo, Math.round((Math.PI * 2 * r) / weave), (h * 1.4) / weave);
+  g.add(mesh(geo, mat('burlap', { color, roughness: 0.95 })));
+  const rope = mesh(new THREE.TorusGeometry(r * 0.215, 0.016, 6, 24), mat('straw', { color: tie, roughness: 0.9 }));
+  rope.rotation.x = Math.PI / 2; rope.scale.set(1, flat, 1); rope.position.set(lean * h * 0.8, h * 0.895 * (1 - 0.054), 0); g.add(rope);
+  if (label) {
+    // stencilled lettering, following the body's own bulge so it sits on the cloth
+    if (!flourDecal) {
+      const c = document.createElement('canvas'); c.width = 256; c.height = 128;
+      const x = c.getContext('2d');
+      x.fillStyle = '#9a2a2a'; x.textAlign = 'center'; x.textBaseline = 'middle';
+      x.font = 'bold 64px Georgia, serif'; x.fillText('FLOUR', 128, 58);
+      x.font = 'bold 22px Georgia, serif'; x.fillStyle = '#2a4a8a'; x.fillText('★ NORTH POLE MILL ★', 128, 104);
+      flourDecal = new THREE.CanvasTexture(c); flourDecal.colorSpace = THREE.SRGBColorSpace; flourDecal.anisotropy = 4;
+    }
+    const lg = new THREE.CylinderGeometry(r, r, h * 0.22, 16, 2, true, -0.55, 1.1), lp = lg.attributes.position;
+    lg.translate(0, h * 0.3, 0);
+    for (let i = 0; i < lp.count; i++) { const v = f(lp.getX(i) * 1.004, lp.getY(i), lp.getZ(i) * 1.004); lp.setXYZ(i, v[0], v[1], v[2]); }
+    lg.computeVertexNormals();
+    const decal = new THREE.Mesh(lg, new THREE.MeshStandardMaterial({ map: flourDecal, transparent: true, alphaTest: 0.3, roughness: 0.95, polygonOffset: true, polygonOffsetFactor: -2 }));
+    decal.userData.dynamic = true; g.add(decal);
+  }
+  return g;
+}
+
 const pineGeoCache = new Map();
 const PINE_SEGS = 28; // even, so the rim alternates branch tip / notch
 // Breaks a tier's perfectly circular rim into branch tips: every other rim vertex pushes out by
@@ -935,7 +1073,7 @@ function bough() {
   const p = g.attributes.position;
   for (let i = 0; i < p.count; i++) {
     const across = p.getX(i), t = p.getY(i);
-    p.setXYZ(i, t, -0.1 * t * t, across * (1 - t * 0.3));
+    p.setXYZ(i, t, 0.05 * Math.sin(Math.PI * t) - 0.06 * t * t, across * (1 - t * 0.3));
   }
   g.computeVertexNormals();
   return (boughGeo = g);
@@ -946,23 +1084,28 @@ function boughMaterial() {
     map: TX.pine_card, color: 0xb8c8b8, roughness: 0.95, side: THREE.DoubleSide, alphaTest: 0.35, alphaToCoverage: true,
   }));
 }
-// Rings of boughs over each tier, so the silhouette is made of branches instead of a cone.
-// Each card lies along the cone's surface, from a little way up the slope to just past
-// the point it covers, tilted slightly flatter than the slope so its tip lifts clear.
+// Rings of boughs over each tier. The tier's cone is a shrunken dark core; the boughs
+// form the visible surface, each one sprouting from the core and running out along the
+// slope to just past the tier's full radius, so the tips make a ragged, layered edge.
+const CORE = 0.8;
 function addBoughs(g, L, h, seed) {
   if (!TX.pine_card) return;
   const rnd = mulberry32(seed), list = [];
   for (const l of L) {
-    const slant = Math.hypot(l.r, l.lh), slope = Math.atan2(l.lh, l.r), width = slant * 0.4;
-    for (const f of [0.35, 0.65, 0.95]) {
-      const fs = Math.max(0.05, f - 0.42), fe = f + 0.1;
-      const r0 = l.r * fs * 0.8, y0 = l.base + l.lh * (1 - fs);
-      const count = Math.max(5, Math.ceil((Math.PI * 2 * l.r * f) / (width * 0.55)));
+    const slant = Math.hypot(l.r, l.lh), width = slant * 0.34;
+    const rows = [[0.04, 0.42], [0.3, 0.72], [0.58, 1.06]];
+    rows.forEach(([fs, fe], row) => {
+      const count = Math.max(6, Math.ceil((Math.PI * 2 * l.r * fe) / (width * 0.6)));
       for (let k = 0; k < count; k++) {
-        const az = (k + rnd() * 0.6) / count * Math.PI * 2;
-        list.push({ az, x: Math.cos(az) * r0, y: y0, z: Math.sin(az) * r0, len: (fe - fs) * slant * (0.9 + rnd() * 0.2), w: width * (0.85 + rnd() * 0.3), tilt: slope * (0.86 + rnd() * 0.08), roll: (rnd() - 0.5) * 0.4 });
+        const az = (k + (row % 2) * 0.5 + (rnd() - 0.5) * 0.4) / count * Math.PI * 2;
+        const ff = fe * (0.94 + rnd() * 0.1);
+        // start just outside the core, end at (or just past) the tier's true surface
+        const r0 = l.r * fs * (CORE + 0.04), y0 = l.base + l.lh * (1 - fs);
+        const r1 = l.r * ff * (1.0 + row * 0.03), y1 = l.base + l.lh * (1 - ff) + l.lh * 0.06;
+        const len = Math.hypot(r1 - r0, y0 - y1);
+        list.push({ az, x: Math.cos(az) * r0, y: y0, z: Math.sin(az) * r0, len, w: width * (0.85 + rnd() * 0.3) * (0.7 + 0.3 * fe), tilt: Math.atan2(y0 - y1, r1 - r0), roll: (rnd() - 0.5) * 0.5 });
       }
-    }
+    });
   }
   const inst = new THREE.InstancedMesh(bough(), boughMaterial(), list.length);
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), sc = new THREE.Vector3(), ps = new THREE.Vector3();
@@ -981,7 +1124,8 @@ export function makePineTree(h = 6, { ornaments = false } = {}) {
   const trunk = mesh(new THREE.CylinderGeometry(h * 0.04, h * 0.06, h * 0.25, 12), mat('bark'));
   trunk.position.y = h * 0.12;
   g.add(trunk);
-  const pine = mat('pine', { roughness: 0.95 });
+  const boughs = !!TX.pine_card, core = boughs ? CORE : 1;
+  const pine = mat('pine', { roughness: 0.95, ...(boughs ? { color: 0x50705a } : {}) });
   const snow = mat('snow', { roughness: 0.95, side: THREE.DoubleSide });
   // Everything seen from under or inside a tier (its underside, and the inner face of its cone)
   // uses one shaded-bough look. If the inner face shared the lit outer material, it showed up
@@ -1002,10 +1146,10 @@ export function makePineTree(h = 6, { ornaments = false } = {}) {
     if (!pineGeoCache.has(key)) pineGeoCache.set(key, scaleUV(branchRim(new THREE.ConeGeometry(r, lh, PINE_SEGS, 3, true), lh, r * 0.1, droop), 3, 1));
     const cone = mesh(pineGeoCache.get(key), pine);
     cone.position.y = h * 0.18 + t * h * 0.62 + lh / 2;
-    cone.rotation.y = i;
+    cone.rotation.y = i; cone.scale.set(core, 1, core);
     g.add(cone);
     const inner = mesh(cone.geometry, pineInner, { cast: false });
-    inner.position.copy(cone.position); inner.rotation.y = i;
+    inner.position.copy(cone.position); inner.rotation.y = i; inner.scale.copy(cone.scale);
     g.add(inner);
     // Close each tier from below with a shallow cone rising to the trunk, not a flat disc, so from
     // underneath it looks like boughs sloping up rather than a ceiling. Same rim as the tier above.
@@ -1013,12 +1157,12 @@ export function makePineTree(h = 6, { ornaments = false } = {}) {
     if (!pineGeoCache.has(ukey)) pineGeoCache.set(ukey, scaleUV(branchRim(new THREE.ConeGeometry(r, ud, PINE_SEGS, 2, true), ud, r * 0.1, droop), 3, 1));
     const under = mesh(pineGeoCache.get(ukey), pineUnder); // casts: it's what shades the tier below from the moon
     under.position.y = cone.position.y - lh / 2 + ud / 2 + 0.01;
-    under.rotation.y = i;
+    under.rotation.y = i; under.scale.set(core, 1, core);
     g.add(under);
     // snow cap on the same slope as the tier, a touch proud of it, covering the top 30%
     const ckey = `c${key}`;
     if (!pineGeoCache.has(ckey)) pineGeoCache.set(ckey, new THREE.ConeGeometry(r * 0.3 * 1.1, lh * 0.3 * 1.05, PINE_SEGS, 1, true));
-    const cap = mesh(pineGeoCache.get(ckey), snow);
+    const cap = mesh(pineGeoCache.get(ckey), snow); cap.scale.set(core, 1, core);
     cap.position.y = cone.position.y + lh / 2 - lh * 0.3 * 1.05 / 2 + lh * 0.02;
     g.add(cap);
   }

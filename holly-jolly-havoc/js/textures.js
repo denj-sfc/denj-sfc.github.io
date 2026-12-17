@@ -719,6 +719,64 @@ function genEmbers() {
   return { embers: c, embers_e: glow };
 }
 
+// Hessian sacking: a loose plain weave of slubby jute threads with dark gaps between.
+function genBurlap() {
+  const S = 256, T = 22, lumpV = fbm(372, T, 3, 2), lumpH = fbm(373, 3, T, 2), m = fbm(374, 4, 4, 3);
+  const fibV = fbm(376, 128, 12, 2), fibH = fbm(377, 12, 128, 2), tr = mulberry32(375);
+  const shV = Float32Array.from({ length: T }, () => 0.9 + tr() * 0.16), shH = Float32Array.from({ length: T }, () => 0.9 + tr() * 0.16);
+  const { c, n, r } = paintPBR(S, (u, v, x, y, out) => {
+    const fx = u * T, fy = v * T, ix = Math.floor(fx), iy = Math.floor(fy), lx = fx - ix, ly = fy - iy;
+    const wv = 0.3 + lumpV(u, v) * 0.2, wh = 0.3 + lumpH(u, v) * 0.2;
+    const av = Math.abs(lx - 0.5), ah = Math.abs(ly - 0.5);
+    const sgn = (ix + iy) % 2 ? 1 : -1;
+    // each thread arches over one crossing and dips under the next
+    const hv = av < wv ? Math.sqrt(1 - (av / wv) ** 2) * (0.5 + 0.35 * sgn * Math.sin(Math.PI * ly)) : 0;
+    const hh = ah < wh ? Math.sqrt(1 - (ah / wh) ** 2) * (0.5 - 0.35 * sgn * Math.sin(Math.PI * lx)) : 0;
+    const top = hv >= hh, h = Math.max(hv, hh);
+    const fib = top ? fibV(u, v) : fibH(u, v), sh = top ? shV[ix % T] : shH[iy % T];
+    const base = mixc([196, 166, 120], [222, 196, 150], m(u, v));
+    const k = h > 0 ? sh * (0.78 + 0.22 * h) * (0.88 + fib * 0.24) : 0.52;
+    put(out, base, k);
+    out[4] = 0.96;
+    return h * 0.8 + fib * 0.2 * (h > 0);
+  }, 3);
+  return { burlap: c, burlap_n: n, burlap_r: r };
+}
+
+// Buttercream smoothed with a palette knife: soft swept ridges, a faint sugary grain.
+function genFrosting() {
+  const S = 512, a = fbm(381, 3, 3, 4), b = fbm(382, 4, 4, 3), g = fbm(383, 96, 96, 2), sp = worley(384, 60);
+  const { c, n, r } = paintPBR(S, (u, v, x, y, out) => {
+    const w = a(u, v), t = u * 3 + (w - 0.5) * 2.2 + (b(u, v) - 0.5) * 0.6;
+    const ridge = Math.pow(0.5 + 0.5 * Math.sin(t * Math.PI * 2), 3);
+    const e = sp(u, v), spark = e.f1 < 0.06 ? 1 - e.f1 / 0.06 : 0;
+    const k = 0.93 + ridge * 0.05 + (g(u, v) - 0.5) * 0.04 + spark * 0.04;
+    put(out, [250, 247, 242], k);
+    out[4] = 0.42 - ridge * 0.12 - spark * 0.15;
+    return ridge * 0.6 + g(u, v) * 0.15;
+  }, 1.6);
+  return { frosting: c, frosting_n: n, frosting_r: r };
+}
+
+// The cut face of a layer cake (u from the centre out to the rim, v bottom to top):
+// three crumbly sponge layers with filling between and a thin coat of icing outside.
+function genSponge() {
+  const S = 256, crumb = worley(391, 26), fine = fbm(392, 48, 48, 3), wav = fbm(393, 6, 2, 3);
+  const make = (sponge, fill, jam) => paint(S, S, (u, v, x, y, out) => {
+    const vv = 1 - v + (wav(u, v) - 0.5) * 0.03;
+    const e = crumb(u, v), pore = 1 - smooth(0.12, 0.3, e.f1), f = fine(u, v);
+    let col = sponge.map((k) => k * (0.9 + f * 0.18 - pore * 0.28));
+    for (const c0 of [0.3, 0.63]) {
+      const d = Math.abs(vv - c0);
+      if (d < 0.035) col = jam && d < 0.012 ? jam.map((k) => k * (0.9 + f * 0.15)) : fill.map((k) => k * (0.95 + f * 0.08));
+    }
+    if (vv > 0.95 || u > 0.965) col = [246, 242, 236];
+    if (vv < 0.015) col = [200, 150, 90];
+    put(out, col);
+  });
+  return { sponge: make([236, 200, 128], [250, 246, 236], [190, 30, 50]), sponge_choc: make([98, 56, 34], [64, 30, 20], null) };
+}
+
 // stand-ins if the checkered marble or straw photos fail to load
 function genChecker() {
   const S = 256, n = fbm(351, 16, 16, 3);
@@ -952,7 +1010,7 @@ const JOBS = [
   ['Cutting felt', genFelt], ['Painting the aurora', genSky], ['Hanging the moon', genMoon], ['Making sparkles', genAtlas],
   ['Making sparkles', genGlow], ['Making sparkles', genRing], ['Making sparkles', genSplat], ['Making sparkles', genScorch],
   ['Making sparkles', genMuzzle], ['Making sparkles', genFlake], ['Piling snowdrifts', genBarrier],
-  ['Growing pine boughs', genPineCard], ['Veining marble', genMarble], ['Baling hay', genStrawEnd], ['Stoking the fire', genEmbers],
+  ['Growing pine boughs', genPineCard], ['Veining marble', genMarble], ['Baling hay', genStrawEnd], ['Stoking the fire', genEmbers], ['Weaving sacking', genBurlap], ['Whipping buttercream', genFrosting], ['Baking sponges', genSponge],
   ['Tiling the bakery', genChecker, 'checker'], ['Baling hay', genStraw, 'straw'],
   ['Bluing gun steel', genGunmetal], ['Stippling grips', genPolymer], ['Enamelling', genPaint], ['Oiling walnut', genWalnut, 'walnut'],
   ['Splitting boulders', () => { const s = genStone(); return { rock: s.stone, rock_n: s.stone_n }; }, 'rock'],

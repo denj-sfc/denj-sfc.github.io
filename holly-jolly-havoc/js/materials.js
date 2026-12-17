@@ -122,15 +122,16 @@ export function mesh(geo, material, { cast = true, recv = true } = {}) {
 const WRAPS = ['wrap_red', 'wrap_green', 'wrap_blue', 'wrap_gold', 'wrap_white'];
 const RIBBON = { wrap_red: 0xf2c34d, wrap_green: 0xd4202f, wrap_blue: 0xe9edf5, wrap_gold: 0xa3101c, wrap_white: 0xc0182a };
 export function makePresent(w = 1, h = w, d = w, kind = Math.floor(Math.random() * WRAPS.length)) {
-  const name = WRAPS[kind % WRAPS.length];
+  // kind may be any number (callers pass seeds like a negative z): wrap it into range
+  const n = WRAPS.length, name = WRAPS[((Math.floor(kind) % n) + n) % n];
   const g = new THREE.Group();
-  const box = mesh(new THREE.BoxGeometry(w, h, d), mat(name, { roughness: 0.55 }));
+  const box = mesh(roundedBox(w, h, d, Math.min(w, h, d) * 0.03), mat(name, { roughness: 0.55 }));
   box.position.y = h / 2;
   g.add(box);
   const rib = mat(null, { color: RIBBON[name], roughness: 0.35, metalness: 0.3 });
   const s = Math.min(w, d) * 0.22;
   for (const a of [0.6, -0.6]) {
-    const loop = mesh(new THREE.TorusGeometry(s, s * 0.32, 6, 12), rib);
+    const loop = mesh(new THREE.TorusGeometry(s, s * 0.32, 8, 20), rib);
     loop.position.set(0, h + s * 0.6, 0);
     loop.rotation.set(0.3, a + Math.PI / 4, 0);
     loop.scale.set(1, 1, 0.5);

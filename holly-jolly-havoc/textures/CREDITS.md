@@ -22,5 +22,5 @@ and are released under **CC0** (public domain). They were resized and recompress
 Each texture has a colour map (`name.jpg`), an OpenGL normal map (`name_n.jpg`) and a
 roughness map (`name_r.jpg`). All other textures in the game are generated in code
 (`js/textures.js`), most of them (metal, gun steel, brass, enamel, grip polymer, wool,
-felt, fur, candy, ice, pine, gingerbread, marble, bale ends) with their own normal and
+felt, fur, candy, ice, pine, gingerbread, marble, bale ends, sacking, buttercream) with their own normal and
 roughness maps as well.

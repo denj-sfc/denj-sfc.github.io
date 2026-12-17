@@ -73,6 +73,8 @@ export const WEAPON_LEVELS = {
 const ADDITIVE = new Set(['mag', 'pellets']);
 // share of each shot's recoil that stays in the player's aim instead of springing back
 const RECOIL_CLIMB = 0.45;
+// overall strength of the camera kick per shot, on top of each weapon's own recoil
+const RECOIL_SCALE = 1.6;
 function levelStats(id, lvl) {
   const L = WEAPON_LEVELS[id], w = { ...WEAPONS[id] };
   w.level = lvl;
@@ -551,7 +553,8 @@ export class Arsenal {
     if (this.bloomHold > 0) this.bloomHold -= dt;
     else this.bloom = Math.max(0, this.bloom - dt * 0.25);
     this.recoil *= Math.max(0, 1 - dt * 7); this.recoilYaw *= Math.max(0, 1 - dt * 7);
-    this.kick *= Math.max(0, 1 - dt * 12);
+    this.kick *= Math.max(0, 1 - dt * 11);
+    this.kickRoll = (this.kickRoll || 0) * Math.max(0, 1 - dt * 9); this.kickYaw = (this.kickYaw || 0) * Math.max(0, 1 - dt * 9);
 
     // weapon switching
     if (this.switchT > 0) {
@@ -703,12 +706,15 @@ export class Arsenal {
     audio.play(w.sound, { pitch: 0.95 + Math.random() * 0.1 });
     // Part of each kick climbs your actual aim (pull down to control it); the rest is a
     // camera punch that settles back on its own.
-    const rc = w.recoil * (1 - this.ads * 0.4) * (P.crouching ? 0.8 : 1);
+    const rc = w.recoil * RECOIL_SCALE * (1 - this.ads * 0.4) * (P.crouching ? 0.8 : 1);
     P.pitch = Math.min(1.55, P.pitch + rc * RECOIL_CLIMB);
     P.yaw += (Math.random() - 0.5) * rc * 0.25;
     this.recoil += rc * (1 - RECOIL_CLIMB);
     this.recoilYaw += (Math.random() - 0.5) * rc * 0.6;
-    this.kick = Math.min(1.5, this.kick + w.kick * 4);
+    this.kick = Math.min(1.8, this.kick + w.kick * 4);
+    // each shot also twists the gun a little, a different way every time
+    this.kickRoll = (this.kickRoll || 0) * 0.5 + (Math.random() - 0.5) * w.kick * 2.4;
+    this.kickYaw = (this.kickYaw || 0) * 0.5 + (Math.random() - 0.5) * w.kick * 1.2;
     this.flashT = 0.05;
     const vm = this.models[this.cur];
     vm.flash.visible = true;
@@ -865,7 +871,9 @@ export class Arsenal {
       this.cane.rotation.set(-0.3, 0, 1.2 - t * 2.6);
     } else this.cane.visible = false;
     // kick from firing
-    z += this.kick * 0.04; rx += this.kick * 0.12 * (1 - ads * 0.5);
+    // the gun punches back into the shoulder and the muzzle flips up
+    const kk = this.kick * (1 - ads * 0.35);
+    z += kk * 0.085; y += kk * 0.012; rx += kk * 0.24; rz += this.kickRoll * (1 - ads * 0.5); ry += this.kickYaw;
     this.root.position.set(x + bx + this.sway.x, y + by + this.sway.y, z);
     this.root.rotation.set(rx + this.sway.y * 2, ry + this.sway.x * 2, rz + this.sway.x * 1.5);
     vm.g.visible = !(w.scope && ads > 0.85);
