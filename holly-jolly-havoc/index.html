@@ -27,7 +27,7 @@
   <div id="menu" class="screen hidden">
     <div class="menu-col">
       <h1 class="logo big">Holly Jolly <span>Havoc</span></h1>
-      <p class="tagline">The snowmen have turned. Hold the village square.</p>
+      <p class="tagline">The snowmen have turned. Board up the windows, dig out the village, survive the night.</p>
       <div class="diff-row" id="diff-row">
         <button class="diff" data-diff="nice"><b>Nice</b><small>Gentle. Forgiving foes.</small></button>
         <button class="diff selected" data-diff="naughty"><b>Naughty</b><small>The intended experience.</small></button>
@@ -63,34 +63,36 @@
             <tr><td><kbd>C</kbd> / <kbd>Space</kbd> mid-slide</td><td>Slide-cancel back to a sprint / slide-jump</td></tr>
             <tr><td><kbd>Q</kbd></td><td>Sleigh dash</td></tr>
             <tr><td><kbd>R</kbd></td><td>Reload</td></tr>
-            <tr><td><kbd>1</kbd>–<kbd>5</kbd> / <kbd>Wheel</kbd></td><td>Switch weapon</td></tr>
+            <tr><td><kbd>1</kbd>–<kbd>3</kbd> / <kbd>Wheel</kbd></td><td>Switch weapon (you carry two, three with Third Stocking)</td></tr>
             <tr><td><kbd>V</kbd> / <kbd>F</kbd></td><td>Candy cane bash</td></tr>
             <tr><td><kbd>G</kbd></td><td>Throw bauble bomb</td></tr>
-            <tr><td><kbd>B</kbd></td><td>Workshop (between waves)</td></tr>
+            <tr><td><kbd>E</kbd></td><td>Buy / use: doors, perks, wall weapons, the Mystery Present</td></tr>
+            <tr><td><kbd>E</kbd> (hold)</td><td>Rebuild a window barricade</td></tr>
             <tr><td><kbd>N</kbd></td><td>Start next wave now</td></tr>
             <tr><td><kbd>Esc</kbd></td><td>Pause</td></tr>
-            <tr><td><kbd>E</kbd> (hold)</td><td>Revive a teammate (online)</td></tr>
+            <tr><td><kbd>E</kbd> (hold, near a teammate)</td><td>Revive a downed teammate (online)</td></tr>
             <tr><td><kbd>Tab</kbd> / <kbd>T</kbd></td><td>Scoreboard / chat (online)</td></tr>
           </table>
         </div>
         <div>
           <h3>Survive</h3>
           <ul class="tips">
-            <li>Enemies pour in through the <b>eight enchanted gates</b>. Only they can pass.</li>
-            <li>Kills earn <b>🍪 cookies</b>. Quick kills build a <b>combo</b> that multiplies them.</li>
-            <li>Between waves, press <b>B</b> to open the <b>Workshop</b>: new weapons, ammo and upgrades. Level a weapon to <b>Lv 5</b> to unlock its signature trick.</li>
-            <li>After wave 3 and every boss, <b>Santa</b> lets you keep one of three <b>gifts</b> for the rest of the run.</li>
-            <li>Clear a wave without taking damage for a <b>double cookie bonus</b>.</li>
-            <li><b>Headshots</b> deal extra damage. Golden <b>elite</b> foes always drop a power-up.</li>
-            <li>The <b>frozen pond</b> is slippery. Rocket-jumping with the Roman Candle works.</li>
-            <li>Every fifth wave brings a <b>boss</b>. Jump to dodge a ground slam.</li>
+            <li>You start in the <b>Town Square</b> with a pistol and <b>🍪 500 cookies</b>. Every hit earns 10, kills earn more, headshots and melee more again.</li>
+            <li>Spend cookies to dig through <b>snowdrifts</b> and open <b>doors</b> into eight more areas, including the <b>Toy Factory</b>, <b>Chapel</b>, <b>Cabin</b> and <b>Bakery</b> indoors.</li>
+            <li>Enemies climb in through <b>boarded windows</b>. Hold <b>E</b> at a window to nail the planks back up (+10 🍪 a plank).</li>
+            <li>Throw the <b>power switch</b> in the factory's generator room to wake the <b>perk machines</b> and the <b>Star Forge</b>.</li>
+            <li><b>Perks</b> (up to four) give lasting boosts, but you lose them all if you go down.</li>
+            <li><b>Wall weapons</b> can be bought outright, and bought again for ammo. The <b>Mystery Present</b> (950) rolls a random weapon, until Krampus moves it.</li>
+            <li>The <b>Star Forge</b> upgrades the weapon in your hands: more damage, a bigger magazine and a new camo.</li>
+            <li>Health comes back fully once you stop getting hit. Solo, <b>Cocoa Comeback</b> gets you back up (three times).</li>
+            <li>Every fifth wave brings a <b>boss</b>, and Santa lets you keep one <b>gift</b> afterwards.</li>
           </ul>
           <h3>Power-ups</h3>
           <ul class="tips">
-            <li>🍬 <b>Sugar Rush</b>: speed and fire rate</li>
-            <li>📜 <b>Naughty List</b>: double damage</li>
-            <li>🍪 <b>Cookie Jar</b>: double cookies</li>
-            <li>❄️ <b>Deep Freeze</b>: freezes every enemy</li>
+            <li>📜 <b>Naughty List</b>: one-hit kills · 🍪 <b>Cookie Jar</b>: double cookies</li>
+            <li>🧦 <b>Stocking Stuffer</b>: full ammo · 🧨 <b>Cracker</b>: clears the area</li>
+            <li>🔨 <b>Elf Repair Crew</b>: rebuilds every window · ❄️ <b>Deep Freeze</b>: freezes everything</li>
+            <li>🍬 <b>Sugar Rush</b>: faster moves and shots</li>
           </ul>
         </div>
       </div>
@@ -177,6 +179,7 @@
 
     <div id="bottom-left">
       <div id="powers"></div>
+      <div id="perks"></div>
       <div class="bars">
         <div class="hpbar armor"><div id="h-armor-fill"></div><span id="h-armor">0</span><em>🧶</em></div>
         <div class="hpbar"><div id="h-hp-fill"></div><span id="h-hp">100</span><em>❤</em></div>
@@ -195,11 +198,15 @@
     </div>
 
     <div id="banner"><div id="banner-title"></div><div id="banner-sub"></div></div>
+    <div id="prompt" class="hidden"><div id="prompt-text"></div><div id="prompt-sub"></div></div>
+    <div id="zone-tag"></div>
+    <div id="zone-banner"><small>Area opened</small><b id="zone-name"></b><span id="zone-sub"></span></div>
+    <div id="power-banner"><b id="pb-title"></b><span id="pb-sub"></span></div>
     <div id="toasts"></div>
     <div id="intermission" class="hidden">
       <div class="inter-title">Wave <span id="i-wave">1</span> incoming in <b id="i-time">20</b></div>
       <div class="inter-note" id="i-note"></div>
-      <div class="inter-keys"><kbd>B</kbd> Workshop &nbsp; <kbd>N</kbd> <span id="i-skip">Start now</span></div>
+      <div class="inter-keys"><kbd>E</kbd> Rebuild windows &nbsp; <kbd>N</kbd> <span id="i-skip">Start now</span></div>
     </div>
     <div id="revive" class="hidden"><div id="revive-text"></div><div class="rv-bar"><div id="revive-fill"></div></div></div>
     <div id="downed" class="hidden"><b>YOU'RE DOWN</b><span id="downed-text"></span></div>
@@ -221,28 +228,6 @@
         <button class="btn" id="btn-pause-settings">Settings</button>
         <button class="btn" id="btn-pause-howto">Controls</button>
         <button class="btn danger" id="btn-quit">Quit to Menu</button>
-      </div>
-    </div>
-  </div>
-
-  <!-- ============ WORKSHOP (SHOP) ============ -->
-  <div id="shop" class="screen dim hidden">
-    <div class="shop-box">
-      <div class="shop-head">
-        <h2>🎅 Santa's Workshop</h2>
-        <div class="shop-next" id="shop-next"></div>
-        <div class="wallet">🍪 <b id="shop-cookies">0</b></div>
-      </div>
-      <div class="shop-tabs">
-        <button class="tab active" data-tab="weapons">Weapons</button>
-        <button class="tab" data-tab="supplies">Supplies</button>
-        <button class="tab" data-tab="upgrades">Upgrades</button>
-      </div>
-      <div class="shop-grid" id="shop-grid"></div>
-      <div class="shop-foot">
-        <span class="muted">The countdown is paused while the workshop is open.</span>
-        <button class="btn" id="shop-close">Back to battle <kbd>B</kbd></button>
-        <button class="btn play" id="shop-go">Start wave now <kbd>N</kbd></button>
       </div>
     </div>
   </div>

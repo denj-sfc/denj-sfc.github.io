@@ -351,9 +351,9 @@ export class Snowfall {
     g.setAttribute('position', new THREE.BufferAttribute(p, 3));
     g.setAttribute('rnd', new THREE.BufferAttribute(r, 1));
     this.mat = new THREE.ShaderMaterial({
-      uniforms: { time: { value: 0 }, cam: { value: new THREE.Vector3() }, box: { value: box }, map: { value: TX.flake }, scale: { value: 500 }, wind: { value: new THREE.Vector2(0.8, 0.3) } },
+      uniforms: { time: { value: 0 }, cam: { value: new THREE.Vector3() }, box: { value: box }, map: { value: TX.flake }, scale: { value: 500 }, wind: { value: new THREE.Vector2(0.8, 0.3) }, roofs: { value: [0, 1, 2, 3].map(() => new THREE.Vector4(1e5, 1e5, 1e5, 1e5)) } },
       vertexShader: /* glsl */`
-        attribute float rnd; uniform float time; uniform vec3 cam; uniform float box; uniform float scale; uniform vec2 wind;
+        attribute float rnd; uniform float time; uniform vec3 cam; uniform float box; uniform float scale; uniform vec2 wind; uniform vec4 roofs[4];
         varying float vA;
         void main() {
           vec3 p = position;
@@ -367,6 +367,8 @@ export class Snowfall {
           vec4 mv = modelViewMatrix * vec4(p, 1.0);
           gl_PointSize = (0.05 + rnd * 0.07) * scale / max(0.1, -mv.z);
           vA = smoothstep(box * 0.5, box * 0.3, length(mv.xyz)) * (0.6 + rnd * 0.4);
+          // no snow under a roof
+          for (int i = 0; i < 4; i++) { vec4 r = roofs[i]; if (p.x > r.x && p.x < r.y && p.z > r.z && p.z < r.w) vA = 0.0; }
           gl_Position = projectionMatrix * mv;
         }`,
       fragmentShader: /* glsl */`
@@ -378,5 +380,7 @@ export class Snowfall {
     this.points.frustumCulled = false;
     scene.add(this.points);
   }
+  // indoor areas as [minX, maxX, minZ, maxZ]
+  setRoofs(rects) { rects.slice(0, 4).forEach((r, i) => this.mat.uniforms.roofs.value[i].set(...r)); }
   update(dt, cam) { this.mat.uniforms.time.value += dt; this.mat.uniforms.cam.value.copy(cam); }
 }

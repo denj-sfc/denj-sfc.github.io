@@ -2,7 +2,7 @@
 // (enemies, waves, pickups); everyone moves their own player, detects their own
 // hits and reports them to the host. 15 times a second each peer sends one
 // message to everyone else:
-//   host   -> { p: own state, s: enemy snapshot, w: wave info, ev: [events] }
+//   host   -> { p: own state, s: enemy snapshot, w: wave info, m: map state (2×/s), ev: [events] }
 //   others -> { p: own state, ev: [events] }
 // Events addressed to one player carry that player's id; the rest are for all.
 import * as THREE from 'three';
@@ -88,6 +88,8 @@ export class Session {
       const W = g.waves;
       msg.w = [W.wave, W.active ? 1 : 0, r2(W.inter), W.remaining, this.readyCount, this.count];
     }
+    // doors, power, barricades and where the present is: late joiners catch up from this
+    if (this.isHost && this.mapState) { msg.m = this.mapState; this.mapState = null; }
     if (this.events.length) msg.ev = this.events;
     this.events = [];
     this.conn.send('all', msg);
@@ -131,7 +133,8 @@ export class Session {
     this.reviveNear = near;
     if (near && g.locked && input.down.has('KeyE')) {
       if (this.reviveTarget !== near) { this.reviveTarget = near; this.reviveT = 0; }
-      this.reviveT += dt;
+      // Cocoa Comeback online: revive twice as fast
+      this.reviveT += dt * (g.perks.has('cocoa') ? 2 : 1);
       if (this.reviveT >= REVIVE_TIME) {
         this.event(['rev', near.id]);
         g.stats.revives++;
@@ -159,6 +162,7 @@ export class Session {
     const fromHost = from === this.hostId;
     if (d.ev) for (const ev of d.ev) this.handle(from, fromHost, r, ev);
     if (fromHost && !this.isHost && d.s) this.applySnapshot(d.s, d.w);
+    if (fromHost && !this.isHost && d.m) g.map.applyNet(d.m);
   }
 
   applySnapshot(s, w) {
@@ -207,7 +211,7 @@ export class Session {
         if (!ev[8]) audio.play(ev[1] === 'grenade' ? 'throw' : 'launcher', { pos: r.pos, vol: 0.8 });
         return;
       case 'boom':
-        g.explodeFx(new THREE.Vector3(ev[1], ev[2], ev[3]), ev[4], ev[5] ? 'enemy' : 'player');
+        g.explodeFx(new THREE.Vector3(ev[1], ev[2], ev[3]), ev[4], ev[5] ? 'enemy' : 'player', !!ev[6]);
         return;
       case 'rev':
         if (ev[1] === me && P.downed) P.revive(this.name(from));
@@ -233,6 +237,15 @@ export class Session {
         case 'pk+': g.pickups.spawnFromNet(ev); return;
         case 'pk-': g.pickups.removeFromNet(ev[1], ev[2]); return;
         case 'wave': g.waves.announce(ev[1]); return;
+        case 'pow': g.activatePower(ev[1], ev[2]); return;
+        case 'dopen': {
+          const d = g.map.doorById(ev[1]);
+          if (ev[2] === me && d) { g.cookies = Math.max(0, g.cookies - d.def.cost); d.pendingT = 0; }
+          g.map.openDoor(ev[1], ev[2]);
+          return;
+        }
+        case 'pwr': g.map.setPower(true, ev[1]); return;
+        case 'boxat': g.map.moveBox(ev[1]); return;
         case 'clear': g.onWaveCleared(ev[1]); return;
         case 'over': g.gameOver(); return;
         default: return;
@@ -252,6 +265,10 @@ export class Session {
         case 'freeze': g.freezeAll(); return;
         case 'pick': g.pickups.grant(ev[1], from); return;
         case 'ready': this.ready.add(from); return;
+        case 'door': if (g.map.openDoor(ev[1], from)) this.event(['dopen', ev[1], from]); return;
+        case 'power': if (!g.map.powered) { g.map.setPower(true, from); this.event(['pwr', from]); } return;
+        case 'fix': { const w = g.world.windows[ev[1]]; if (w && w.boards < 5) g.map.setBoards(w, w.boards + 1, true); return; }
+        case 'boxmove': if (g.map.box.state !== 'leaving') { const i = g.map.pickBoxSpot(); g.map.moveBox(i); this.event(['boxat', i]); } return;
         default: return;
       }
     }

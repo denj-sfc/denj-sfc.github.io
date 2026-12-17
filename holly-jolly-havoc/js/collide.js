@@ -2,11 +2,16 @@
 
 // Push a vertical cylinder (x,z,radius, feet y, height) out of all colliders.
 // Returns the last collision normal (or null). `who` = 'player' | 'enemy'.
-export function resolveCircle(world, p, radius, height, who, stepH = 0.45, outN = null) {
+// ghost: an enemy that got stuck slips through props, but never through walls,
+// closed doors or boarded windows.
+export function resolveCircle(world, p, radius, height, who, stepH = 0.45, outN = null, ghost = false) {
   let hit = false;
   for (let iter = 0; iter < 2; iter++) {
     for (const b of world.boxes) {
+      if (b.off || b.ceiling) continue;
       if (b.playerOnly && who !== 'player') continue;
+      if (b.win && who !== 'player' && b.win.boards <= 0) continue;
+      if (ghost && !b.hard) continue;
       if (b.maxY <= p.y + stepH || b.minY >= p.y + height) continue;
       const cx = p.x < b.minX ? b.minX : p.x > b.maxX ? b.maxX : p.x;
       const cz = p.z < b.minZ ? b.minZ : p.z > b.maxZ ? b.maxZ : p.z;
@@ -29,6 +34,7 @@ export function resolveCircle(world, p, radius, height, who, stepH = 0.45, outN 
         else { p.z = b.maxZ + radius; if (outN) { outN.x = 0; outN.z = 1; } }
       }
     }
+    if (ghost) continue;
     for (const c of world.cyls) {
       if (c.maxY <= p.y + stepH || c.minY >= p.y + height) continue;
       let dx = p.x - c.x, dz = p.z - c.z;
@@ -49,7 +55,7 @@ export function groundHeight(world, x, z, y, radius, stepH = 0.45) {
   let g = 0;
   const r = radius * 0.6;
   for (const b of world.boxes) {
-    if (b.playerOnly || b.maxY > y + stepH || b.maxY <= g) continue;
+    if (b.playerOnly || b.off || b.ceiling || b.win || b.maxY > y + stepH || b.maxY <= g) continue;
     if (x < b.minX - r || x > b.maxX + r || z < b.minZ - r || z > b.maxZ + r) continue;
     g = b.maxY;
   }
@@ -65,7 +71,7 @@ export function groundHeight(world, x, z, y, radius, stepH = 0.45) {
 export function pointSolid(world, x, y, z, pad = 0) {
   if (y < 0) return true;
   for (const b of world.boxes) {
-    if (b.playerOnly) continue;
+    if (b.playerOnly || b.off || b.win) continue;
     if (x > b.minX - pad && x < b.maxX + pad && y > b.minY - pad && y < b.maxY + pad && z > b.minZ - pad && z < b.maxZ + pad) return b;
   }
   for (const c of world.cyls) {
@@ -86,7 +92,7 @@ export function rayWorld(world, ox, oy, oz, dx, dy, dz, maxT) {
   }
   const ix = 1 / dx, iy = 1 / dy, iz = 1 / dz;
   for (const b of world.boxes) {
-    if (b.playerOnly || b.noBullet) continue;
+    if (b.playerOnly || b.noBullet || b.off || b.win) continue;
     let t1 = (b.minX - ox) * ix, t2 = (b.maxX - ox) * ix;
     let tmin = Math.min(t1, t2), tmax = Math.max(t1, t2), axis = 0;
     t1 = (b.minY - oy) * iy; t2 = (b.maxY - oy) * iy;

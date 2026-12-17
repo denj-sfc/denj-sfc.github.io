@@ -5,20 +5,31 @@
 const SQ2 = Math.SQRT2;
 
 export class Nav {
-  constructor(world, half = 52, cell = 1) {
-    this.half = half; this.cell = cell;
+  // carve: open a path through barricaded windows (off for bosses, who don't fit)
+  constructor(world, half = 52, cell = 1, { carve = true } = {}) {
+    this.half = half; this.cell = cell; this.carve = carve;
     this.n = Math.round((half * 2) / cell);
     const n = this.n;
     this.blocked = new Uint8Array(n * n);
     this.dist = new Float32Array(n * n).fill(Infinity);
     this.heap = new Int32Array(n * n * 8);
     this.hd = new Float32Array(n * n * 8);
+    this.world = world;
+    this.refresh(-Infinity, Infinity, -Infinity, Infinity);
+    this.key = '';
+    this.timer = 0;
+  }
+  // recompute which cells are blocked inside a rectangle (a door opened)
+  refresh(minX, maxX, minZ, maxZ) {
+    const { n, half, cell, world } = this;
     const pad = 0.55;
     for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
       const x = -half + (i + 0.5) * cell, z = -half + (j + 0.5) * cell;
+      if (x < minX - 1 || x > maxX + 1 || z < minZ - 1 || z > maxZ + 1) continue;
       let bl = 0;
       for (const b of world.boxes) {
-        if (b.playerOnly || b.minY > 1.0) continue;
+        // windows stay open on the grid: the horde paths to them and tears the boards off
+        if (b.playerOnly || b.off || b.win || b.ceiling || b.noNav || b.minY > 1.0) continue;
         if (x > b.minX - pad && x < b.maxX + pad && z > b.minZ - pad && z < b.maxZ + pad) { bl = 1; break; }
       }
       if (!bl) for (const c of world.cyls) {
@@ -29,8 +40,15 @@ export class Nav {
       if (i === 0 || j === 0 || i === n - 1 || j === n - 1) bl = 1;
       this.blocked[j * n + i] = bl;
     }
+    // the gap of a window is narrower than the padding, so carve a corridor through it
+    for (const w of this.carve ? world.windows || [] : []) {
+      if (!w) continue;
+      for (let a = -0.5; a <= 0.5; a += 1) for (let b = -1.5; b <= 1.5; b += 1) {
+        const k = this.cellOf(w.c.x + w.t[0] * a + w.n[0] * b, w.c.z + w.t[1] * a + w.n[1] * b);
+        if (k >= 0) this.blocked[k] = 0;
+      }
+    }
     this.key = '';
-    this.timer = 0;
   }
   cellOf(x, z) {
     const i = Math.floor((x + this.half) / this.cell), j = Math.floor((z + this.half) / this.cell);

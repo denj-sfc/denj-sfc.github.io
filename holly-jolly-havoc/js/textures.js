@@ -656,7 +656,7 @@ const JOBS = [
   ['Knitting sweaters', genKnit], ['Brushing fur', genFur], ['Polishing metal', genMetal], ['Gilding ornaments', genGold],
   ['Cutting felt', genFelt], ['Painting the aurora', genSky], ['Hanging the moon', genMoon], ['Making sparkles', genAtlas],
   ['Making sparkles', genGlow], ['Making sparkles', genRing], ['Making sparkles', genSplat], ['Making sparkles', genScorch],
-  ['Making sparkles', genMuzzle], ['Making sparkles', genFlake], ['Enchanting gates', genBarrier],
+  ['Making sparkles', genMuzzle], ['Making sparkles', genFlake], ['Piling snowdrifts', genBarrier],
 ];
 
 const NON_COLOR = (name) => name.endsWith('_n');

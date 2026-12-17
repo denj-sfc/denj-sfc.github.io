@@ -191,7 +191,6 @@ export function setupMultiplayer({ game, input, show, unlockAudio, toMenu }) {
     input.unlock();
     game.state = 'menu';
     game.paused = false;
-    game.shopOpen = false;
     game.chatting = false;
     game.gifts.reset();
     game.clear();

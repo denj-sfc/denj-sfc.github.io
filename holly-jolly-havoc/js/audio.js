@@ -109,6 +109,8 @@ const SFX = {
     osc(t, o, 'sine', 2400, 180, 0.5, 0.35); nz(t, o, 0.35, 0.35, 'highpass', 4000, 1500, 0.5);
     for (const f of [1568, 2093, 2637]) osc(t + 0.02, o, 'triangle', f, null, 0.7, 0.06);
   },
+  rifle(t, o, p) { nz(t, o, 0.14, 0.55, 'bandpass', 1600 * p, 500, 0.9); osc(t, o, 'square', 420 * p, 120, 0.07, 0.1); osc(t, o, 'sine', 120, 50, 0.14, 0.45); },
+  ray(t, o, p) { osc(t, o, 'sawtooth', 1400 * p, 300, 0.18, 0.1); osc(t, o, 'sine', 2200 * p, 600, 0.22, 0.14); nz(t, o, 0.12, 0.22, 'bandpass', 4000, 1500, 2); },
   click(t, o) { osc(t, o, 'square', 1800, null, 0.03, 0.08); },
   reload(t, o) { nz(t, o, 0.05, 0.3, 'bandpass', 3000, null, 3); osc(t + 0.12, o, 'square', 900, 500, 0.05, 0.08); nz(t + 0.25, o, 0.05, 0.35, 'bandpass', 2200, null, 3); },
   shell(t, o) { nz(t, o, 0.05, 0.3, 'bandpass', 2500, null, 4); osc(t + 0.03, o, 'triangle', 700, 400, 0.05, 0.08); },
@@ -131,6 +133,16 @@ const SFX = {
   dash(t, o) { nz(t, o, 0.3, 0.45, 'bandpass', 600, 3500, 1.2); sleighBells(t, o, 0.25); },
   slide(t, o) { nz(t, o, 0.75, 0.42, 'lowpass', 2600, 500, 0.8, 0.02); nz(t, o, 0.6, 0.18, 'highpass', 5000, 2500, 0.6, 0.01); osc(t, o, 'sine', 110, 70, 0.2, 0.25); },
   slideCancel(t, o) { nz(t, o, 0.14, 0.3, 'bandpass', 900, 2400, 1.4); sleighBells(t + 0.02, o, 0.12); },
+  // map: doors, barricades, machines
+  door(t, o) { nz(t, o, 0.6, 0.55, 'lowpass', 900, 200, 0.8); osc(t, o, 'sine', 90, 50, 0.5, 0.4); sleighBells(t + 0.1, o, 0.3); [784, 988, 1319].forEach((f, i) => bell(t + 0.15 + i * 0.06, o, f, 0.5, 0.08, 0.4)); },
+  boardBreak(t, o, p) { nz(t, o, 0.14, 0.6, 'bandpass', 1300 * p, 500, 1.4); osc(t, o, 'triangle', 260 * p, 110, 0.1, 0.25); nz(t + 0.04, o, 0.1, 0.35, 'highpass', 2600, null, 1); },
+  hammer(t, o, p) { osc(t, o, 'triangle', 820 * p, 400, 0.06, 0.3); nz(t, o, 0.06, 0.4, 'bandpass', 2400 * p, null, 3); osc(t + 0.12, o, 'triangle', 860 * p, 420, 0.05, 0.22); },
+  drink(t, o) { for (let i = 0; i < 4; i++) osc(t + i * 0.13, o, 'sine', 320 + i * 30, 180, 0.1, 0.18); [659, 880, 1319].forEach((f, i) => bell(t + 0.6 + i * 0.07, o, f, 0.5, 0.08, 0.4)); },
+  powerOn(t, o) { osc(t, o, 'sawtooth', 40, 220, 1.6, 0.25, 0.2); nz(t, o, 1.4, 0.3, 'bandpass', 200, 2200, 1.5, 0.4); bell(t + 1.4, o, 1047, 1.2, 0.15, 0.6); bell(t + 1.5, o, 1568, 1.2, 0.12, 0.6); },
+  boxOpen(t, o) { for (let i = 0; i < 14; i++) bell(t + i * 0.22, o, [1047, 1175, 1319, 1568, 1760, 1319, 1175][i % 7], 0.25, 0.06, 0.15); sleighBells(t, o, 0.4); },
+  boxDone(t, o) { [784, 1047, 1319, 1568].forEach((f, i) => bell(t + i * 0.05, o, f, 0.7, 0.12, 0.5)); },
+  forge(t, o) { for (let i = 0; i < 3; i++) { osc(t + i * 0.35, o, 'triangle', 1400, 900, 0.08, 0.35); nz(t + i * 0.35, o, 0.1, 0.5, 'bandpass', 3500, null, 3); } nz(t + 1.1, o, 0.8, 0.35, 'lowpass', 1200, 200, 1); [523, 784, 1047, 1568].forEach((f, i) => bell(t + 1.2 + i * 0.08, o, f, 0.9, 0.12, 0.6)); },
+  nuke(t, o) { osc(t, o, 'sine', 70, 30, 1.6, 0.9); nz(t, o, 1.6, 0.9, 'lowpass', 1600, 80, 0.6); [1047, 1319, 1568, 2093].forEach((f, i) => bell(t + 0.3 + i * 0.1, o, f, 1, 0.12, 0.6)); },
   melee(t, o) { nz(t, o, 0.18, 0.4, 'bandpass', 800, 2500, 1.5); },
   meleeHit(t, o) { osc(t, o, 'sine', 160, 60, 0.15, 0.6); nz(t, o, 0.15, 0.5, 'lowpass', 2000, 300); bell(t, o, 880, 0.3, 0.05, 0.1); },
   throw(t, o) { nz(t, o, 0.2, 0.3, 'bandpass', 700, 2000, 1.5); },

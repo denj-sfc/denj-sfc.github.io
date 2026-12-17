@@ -6,6 +6,7 @@ import { resolveCircle, rayWorld, pointSolid, distToSegment2 } from './collide.j
 import { audio } from './audio.js';
 import { SHAPE } from './effects.js';
 import { ARENA } from './world.js';
+import { zoneAt } from './layout.js';
 import { mergeChildren } from './merge.js';
 
 // ------------------------------------------------------------------ geometry cache
@@ -307,14 +308,14 @@ function modelKrampus() {
 
 // ------------------------------------------------------------------ roster
 export const TYPES = {
-  frostling: { name: 'Frostling', hp: 60, speed: 3.4, radius: 0.55, dmg: 12, reach: 1.25, atkTime: 0.45, atkCd: 1.0, cookies: 10, score: 100, unlock: 1, cost: 1, weight: 10, model: () => modelSnowman('melee'), height: 2.4, gib: 0xf2f6ff, voice: 'growl', hits: [[0.52, 0.55], [1.22, 0.42], [1.88, 0.32, 1]] },
-  ginger: { name: 'Gingerbread Raider', hp: 38, speed: 6.4, radius: 0.42, dmg: 8, reach: 1.1, atkTime: 0.3, atkCd: 0.7, cookies: 12, score: 120, unlock: 2, cost: 1, weight: 8, model: modelGinger, height: 1.9, gib: 0xa8642c, voice: 'squeak', hits: [[0.45, 0.34], [1.0, 0.38], [1.55, 0.28, 1]] },
-  lobber: { name: 'Snowball Lobber', hp: 90, speed: 2.6, radius: 0.6, dmg: 12, reach: 1.25, atkTime: 0.5, atkCd: 1.2, cookies: 18, score: 180, unlock: 3, cost: 2, weight: 5, model: () => modelSnowman('lobber'), scale: 1.15, height: 2.7, gib: 0xcfe6ff, voice: 'growl', ranged: true, hits: [[0.52, 0.55], [1.22, 0.42], [1.88, 0.32, 1]] },
-  mimic: { name: 'Present Mimic', hp: 30, speed: 7.4, radius: 0.5, dmg: 34, reach: 1.6, cookies: 15, score: 150, unlock: 4, cost: 1.5, weight: 5, model: modelMimic, height: 1.2, gib: 0xff4050, voice: 'tick', hits: [[0.65, 0.55, 0]] },
-  nutcracker: { name: 'Nutcracker Soldier', hp: 200, speed: 2.3, radius: 0.5, dmg: 18, reach: 1.3, atkTime: 0.5, atkCd: 1.2, cookies: 35, score: 300, unlock: 6, cost: 3, weight: 4, model: modelNutcracker, height: 3.2, gib: 0xc0182a, voice: 'growl', hits: [[0.55, 0.32], [1.4, 0.42], [2.12, 0.3, 1]] },
-  reindeer: { name: 'Feral Reindeer', hp: 170, speed: 4.6, radius: 0.7, dmg: 26, reach: 1.5, atkTime: 0.35, atkCd: 1.0, cookies: 30, score: 280, unlock: 7, cost: 3, weight: 3, model: modelReindeer, height: 2.6, gib: 0x8a5a36, voice: 'snort', hits: [[1.25, 0.55], [1.25, 0.5, 0, 0.55], [1.25, 0.5, 0, -0.55], [2.05, 0.3, 1, 0.9]] },
-  yeti: { name: 'The Abominable', hp: 2400, speed: 3.1, radius: 1.25, dmg: 30, reach: 2.6, atkTime: 0.6, atkCd: 1.4, cookies: 400, score: 5000, boss: true, model: modelYeti, height: 4.2, gib: 0xe8f4ff, voice: 'roar', hits: [[0.6, 0.7], [1.6, 1.0], [2.75, 0.55, 1]] },
-  krampus: { name: 'Krampus', hp: 3000, speed: 5.0, radius: 0.85, dmg: 22, reach: 2.2, atkTime: 0.45, atkCd: 1.0, cookies: 600, score: 8000, boss: true, model: modelKrampus, height: 3.8, gib: 0x3a2a22, voice: 'laugh', hits: [[0.8, 0.5], [1.8, 0.85], [2.85, 0.4, 1]] },
+  frostling: { name: 'Frostling', hp: 60, speed: 3.4, radius: 0.55, dmg: 12, reach: 1.25, atkTime: 0.45, atkCd: 1.0, cookies: 60, score: 100, unlock: 1, cost: 1, weight: 10, model: () => modelSnowman('melee'), height: 2.4, gib: 0xf2f6ff, voice: 'growl', hits: [[0.52, 0.55], [1.22, 0.42], [1.88, 0.32, 1]] },
+  ginger: { name: 'Gingerbread Raider', hp: 38, speed: 6.4, radius: 0.42, dmg: 8, reach: 1.1, atkTime: 0.3, atkCd: 0.7, cookies: 70, score: 120, unlock: 2, cost: 1, weight: 8, model: modelGinger, height: 1.9, gib: 0xa8642c, voice: 'squeak', hits: [[0.45, 0.34], [1.0, 0.38], [1.55, 0.28, 1]] },
+  lobber: { name: 'Snowball Lobber', hp: 90, speed: 2.6, radius: 0.6, dmg: 12, reach: 1.25, atkTime: 0.5, atkCd: 1.2, cookies: 80, score: 180, unlock: 3, cost: 2, weight: 5, model: () => modelSnowman('lobber'), scale: 1.15, height: 2.7, gib: 0xcfe6ff, voice: 'growl', ranged: true, hits: [[0.52, 0.55], [1.22, 0.42], [1.88, 0.32, 1]] },
+  mimic: { name: 'Present Mimic', hp: 30, speed: 7.4, radius: 0.5, dmg: 34, reach: 1.6, cookies: 70, score: 150, unlock: 4, cost: 1.5, weight: 5, model: modelMimic, height: 1.2, gib: 0xff4050, voice: 'tick', hits: [[0.65, 0.55, 0]] },
+  nutcracker: { name: 'Nutcracker Soldier', hp: 200, speed: 2.3, radius: 0.5, dmg: 18, reach: 1.3, atkTime: 0.5, atkCd: 1.2, cookies: 110, score: 300, unlock: 6, cost: 3, weight: 4, model: modelNutcracker, height: 3.2, gib: 0xc0182a, voice: 'growl', hits: [[0.55, 0.32], [1.4, 0.42], [2.12, 0.3, 1]] },
+  reindeer: { name: 'Feral Reindeer', hp: 170, speed: 4.6, radius: 0.7, dmg: 26, reach: 1.5, atkTime: 0.35, atkCd: 1.0, cookies: 100, score: 280, unlock: 7, cost: 3, weight: 3, model: modelReindeer, height: 2.6, gib: 0x8a5a36, voice: 'snort', hits: [[1.25, 0.55], [1.25, 0.5, 0, 0.55], [1.25, 0.5, 0, -0.55], [2.05, 0.3, 1, 0.9]] },
+  yeti: { name: 'The Abominable', hp: 2400, speed: 3.1, radius: 1.25, dmg: 30, reach: 2.6, atkTime: 0.6, atkCd: 1.4, cookies: 1000, score: 5000, boss: true, model: modelYeti, height: 4.2, gib: 0xe8f4ff, voice: 'roar', hits: [[0.6, 0.7], [1.6, 1.0], [2.75, 0.55, 1]] },
+  krampus: { name: 'Krampus', hp: 3000, speed: 5.0, radius: 0.85, dmg: 22, reach: 2.2, atkTime: 0.45, atkCd: 1.0, cookies: 1500, score: 8000, boss: true, model: modelKrampus, height: 3.8, gib: 0x3a2a22, voice: 'laugh', hits: [[0.8, 0.5], [1.8, 0.85], [2.85, 0.4, 1]] },
 };
 
 // Each enemy type is built once, merged per animated pivot, then cloned per spawn.
@@ -349,7 +350,7 @@ let uid = 0;
 
 // network encoding of states and status flags
 export const TYPE_KEYS = Object.keys(TYPES);
-export const STATES = ['move', 'attack', 'windup', 'fuse', 'aim', 'charge', 'stunned', 'slam', 'throw', 'vanish', 'lash'];
+export const STATES = ['move', 'attack', 'windup', 'fuse', 'aim', 'charge', 'stunned', 'slam', 'throw', 'vanish', 'lash', 'tear'];
 const F_ELITE = 1, F_FROZEN = 2, F_SLOW = 4, F_STUN = 8, F_BURN = 16, F_ENRAGED = 32;
 const r2 = (v) => Math.round(v * 100) / 100;
 
@@ -375,6 +376,7 @@ export class Enemy {
     this.zig = Math.random() * 10; this.dead = false; this.age = 0;
     this.voiceT = 2 + Math.random() * 6;
     this.tgt = null; this.tgtT = 0;
+    this.winT = 0; this.atWin = null; this.tearT = 1;
     if (puppet) { this.net = { x: this.pos.x, z: this.pos.z, yaw: this.yaw, aim: null }; this.cd = 0; }
 
     this.root = new THREE.Group();
@@ -462,6 +464,8 @@ export class Enemy {
     if (!info.raw) {
       if (info.weapon && info.weapon !== 'mimic') amount *= this.game.perkDamageMul(this);
       if (this.stunT > 0) amount *= 1.5;
+      // Naughty List power-up: anything that isn't a boss goes down in one hit
+      if (this.game.powers.naughty > 0 && !this.T.boss && info.weapon && info.weapon !== 'mimic') amount = Math.max(amount, this.hp + 1);
     }
     this.hp -= amount;
     this.flashT = 0.1;
@@ -640,13 +644,13 @@ export class Enemy {
     this.losT -= dt;
     if (this.losT <= 0) {
       this.losT = 0.2 + Math.random() * 0.15;
-      this.hasLos = dist < 40 && g.nav.los(this.pos.x, this.pos.z, P.pos.x, P.pos.z);
+      this.hasLos = dist < 40 && this.nav.los(this.pos.x, this.pos.z, P.pos.x, P.pos.z);
     }
 
     this.cd -= dt; this.cd2 -= dt; this.cd3 -= dt;
     this.stateT -= dt;
     const want = { x: 0, z: 0, speed: 0, face: null };
-    AI[this.key === 'lobber' ? 'lobber' : AI[this.key] ? this.key : 'melee'].call(this, dt, want, dist, P);
+    if (!this.barricade(dt, want, dist)) AI[this.key === 'lobber' ? 'lobber' : AI[this.key] ? this.key : 'melee'].call(this, dt, want, dist, P);
 
     // steering
     const sp = want.speed * slow;
@@ -656,13 +660,12 @@ export class Enemy {
     this.pos.x += (this.vel.x + this.knock.x) * dt;
     this.pos.z += (this.vel.z + this.knock.z) * dt;
     this.knock.multiplyScalar(Math.max(0, 1 - 6 * dt));
-    // collisions (ghost mode briefly if stuck for a long time)
+    // collisions (stuck for a while: slip through props, never through walls)
+    tmpN.x = 0; tmpN.z = 0;
+    // everyone ducks to climb through a window (the openings are 2.3 m tall), so collide as if short
+    const hit = resolveCircle(g.world, this.pos, this.radius, Math.min(1.8, T.height * this.scale), 'enemy', 0.3, tmpN, this.ghostT > 0);
     if (this.ghostT > 0) this.ghostT -= dt;
-    else {
-      tmpN.x = 0; tmpN.z = 0;
-      const hit = resolveCircle(g.world, this.pos, this.radius, T.height * this.scale, 'enemy', 0.3, tmpN);
-      if (hit && this.state === 'charge' && tmpN.x * this.chargeDir.x + tmpN.z * this.chargeDir.z < -0.5) this.onChargeBlocked();
-    }
+    else if (hit && this.state === 'charge' && tmpN.x * this.chargeDir.x + tmpN.z * this.chargeDir.z < -0.5) this.onChargeBlocked();
     const lim = 50;
     this.pos.x = Math.max(-lim, Math.min(lim, this.pos.x));
     this.pos.z = Math.max(-lim, Math.min(lim, this.pos.z));
@@ -670,7 +673,7 @@ export class Enemy {
     this.stuckT += dt;
     if (this.stuckT > 2) {
       const moved = this.pos.distanceTo(this.lastPos);
-      if (moved < 0.6 && want.speed > 0.5 && this.state === 'move') this.ghostT = 1.2;
+      if (moved < 0.6 && want.speed > 0.5 && this.state === 'move' && !this.atWin) this.ghostT = 1.2;
       this.lastPos.copy(this.pos); this.stuckT = 0;
     }
     // facing
@@ -686,11 +689,47 @@ export class Enemy {
     this.animate(dt, Math.hypot(this.vel.x, this.vel.z));
   }
 
+  // bosses can't squeeze through windows, so they path on their own grid
+  get nav() { return this.T.boss ? this.game.navBig : this.game.nav; }
+
+  // At a boarded window: wait your turn, then rip the boards off one by one.
+  // Returns true while it's busy with the window.
+  barricade(dt, want, dist) {
+    const g = this.game;
+    this.winT -= dt;
+    if (this.winT <= 0) { this.winT = 0.15; this.atWin = this.T.boss || !g.map ? null : g.map.windowAt(this); }
+    const w = this.atWin;
+    if (!w || w.boards <= 0 || this.meleeCheck(dist) || (this.state !== 'move' && this.state !== 'tear')) {
+      if (this.state === 'tear') this.state = 'move';
+      return false;
+    }
+    if (!w.tearer || w.tearer.dead || w.tearer.atWin !== w) { w.tearer = this; this.tearT = 0.8; }
+    // stand just outside the frame, facing in
+    const fx = w.c.x - w.n[0] * (this.radius + 0.75), fz = w.c.z - w.n[1] * (this.radius + 0.75);
+    const dx = fx - this.pos.x, dz = fz - this.pos.z, d = Math.hypot(dx, dz);
+    want.face = { x: w.n[0], z: w.n[1] };
+    if (w.tearer === this) {
+      if (d > 0.15) { want.x = dx / d; want.z = dz / d; want.speed = Math.min(this.speed, d * 4); }
+      this.state = 'tear';
+      this.tearT -= dt * (this.slowT > 0 ? 0.6 : 1);
+      if (this.tearT <= 0) {
+        this.tearT = this.key === 'ginger' || this.key === 'mimic' ? 0.65 : this.key === 'nutcracker' || this.key === 'reindeer' ? 0.85 : 1.05;
+        this.stateT = 0.35;
+        g.map.tearBoard(w);
+      }
+    } else {
+      // queue up behind whoever is tearing
+      if (this.state === 'tear') this.state = 'move';
+      if (d > 2.2) { want.x = dx / d; want.z = dz / d; want.speed = this.speed * 0.6; }
+    }
+    return true;
+  }
+
   // move towards the target using direct steering when visible, the flow field otherwise
   seek(want, speed, dist) {
     const g = this.game;
     if (this.hasLos || dist < 2.5) { want.x = this.toP.x; want.z = this.toP.z; }
-    else if (g.nav.dirAt(this.pos.x, this.pos.z, tmpD)) { want.x = tmpD.x; want.z = tmpD.z; }
+    else if (this.nav.dirAt(this.pos.x, this.pos.z, tmpD)) { want.x = tmpD.x; want.z = tmpD.z; }
     else { want.x = this.toP.x; want.z = this.toP.z; }
     want.speed = speed;
   }
@@ -716,7 +755,7 @@ export class Enemy {
     const p = this.parts, k = this.key;
     this.walk += dt * (2 + v * 1.6);
     const w = this.walk, amp = Math.min(1, v / Math.max(1, this.speed * 0.6));
-    const atk = this.state === 'attack' || this.state === 'windup';
+    const atk = this.state === 'attack' || this.state === 'windup' || (this.state === 'tear' && Math.sin(this.age * 9) > 0);
     if (k === 'frostling' || k === 'lobber') {
       p.body.position.y = Math.abs(Math.sin(w * 1.5)) * 0.18 * amp;
       p.body.rotation.z = Math.sin(w * 1.5) * 0.12 * amp;
@@ -778,6 +817,9 @@ export class Enemy {
   }
 
   onChargeBlocked() {
+    // a charging reindeer smashes straight through a barricade
+    const w = this.game.map?.windowAt(this);
+    if (w) this.game.map.tearBoard(w, true);
     this.state = 'stunned'; this.stateT = 1.8; this.stunT = 1.8;
     this.vel.set(0, 0, 0);
     this.emit('blocked');
@@ -1062,7 +1104,8 @@ const AI = {
           const a = Math.random() * Math.PI * 2, r = 9 + Math.random() * 6;
           const x = P.pos.x + Math.cos(a) * r, z = P.pos.z + Math.sin(a) * r;
           if (Math.abs(x) > ARENA - 3 || Math.abs(z) > ARENA - 3) continue;
-          if (pointSolid(g.world, x, 0.5, z, 1.2)) continue;
+          if (!g.map.isActive(zoneAt(x, z)) || pointSolid(g.world, x, 0.5, z, 1.2)) continue;
+          if (g.navBig.distAt(x, z) === Infinity) continue;
           this.pos.set(x, 0, z); break;
         }
         this.state = 'move'; this.cd3 = enraged ? 4.5 : 7;

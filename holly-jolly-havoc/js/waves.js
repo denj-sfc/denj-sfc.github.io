@@ -1,7 +1,10 @@
-// Wave director: builds each wave from a budget, trickles enemies in through the gates.
+// Wave director: builds each wave from a budget and sends enemies in through the
+// barricaded windows of whichever zones are open.
 import * as THREE from 'three';
 import { Enemy, TYPES } from './enemies.js';
 import { audio } from './audio.js';
+import { pointSolid } from './collide.js';
+import { zoneAt } from './layout.js';
 
 export const DIFFICULTY = {
   nice: { name: 'Nice', hp: 0.75, dmg: 0.55, budget: 0.8, cookies: 1.2 },
@@ -87,7 +90,7 @@ export class Waves {
       audio.music('boss');
     } else {
       const intro = INTRO[n];
-      g.hud.banner(`Wave ${n}`, intro ? `New threat: ${intro[0]}. ${intro[1]}` : n === 1 ? 'Defend the village square!' : 'Here they come…', intro ? 3.5 : 2.2);
+      g.hud.banner(`Wave ${n}`, intro ? `New threat: ${intro[0]}. ${intro[1]}` : n === 1 ? 'They come through the windows. Hold E to board them back up!' : 'Here they come…', intro ? 3.5 : 2.2);
       audio.play('waveStart');
       audio.music('combat');
     }
@@ -108,21 +111,17 @@ export class Waves {
   get alive() { return this.game.enemies.list.length; }
   get remaining() { return this.game.isClient ? this.netRemaining : this.queue.length + this.alive + (this.bossQueue?.length || 0); }
 
-  pickSpawn(near = null) {
-    const P = this.game.player, S = this.game.world.spawns;
-    if (near) {
-      let best = S[0], bd = Infinity;
-      for (const s of S) { const d = s.distanceTo(near); if (d < bd) { bd = d; best = s; } }
-      return best;
-    }
-    const far = S.filter((s) => s.distanceTo(P.pos) > 22);
-    const list = far.length ? far : S;
-    return list[(Math.random() * list.length) | 0];
-  }
+  // a window to come in through (outside it, in the snow)
+  pickSpawn() { return this.game.map.pickSpawn(); }
 
   spawn(key, at, opts = {}) {
     const g = this.game;
-    const pos = at.clone().add(new THREE.Vector3((Math.random() - 0.5) * 3, 0, (Math.random() - 0.5) * 3));
+    let pos;
+    if (at.spawn) {
+      // behind a window: spread along the wall a little, never into it
+      const w = at, a = (Math.random() - 0.5) * 1.4, b = Math.random() * 1.2;
+      pos = new THREE.Vector3(w.spawn.x + w.t[0] * a - w.n[0] * b, 0, w.spawn.z + w.t[1] * a - w.n[1] * b);
+    } else pos = at.clone().add(new THREE.Vector3((Math.random() - 0.5) * 1.5, 0, (Math.random() - 0.5) * 1.5));
     const e = new Enemy(g, key, pos, { hpMul: this.p.hpMul * (opts.hpMul || 1), dmgMul: this.p.dmgMul, elite: opts.elite });
     g.enemies.add(e);
     g.fx.puff(pos.clone().setY(1), 0xeaf2ff, 5, 1.5, 0.8);
@@ -137,6 +136,7 @@ export class Waves {
       if (near) {
         const a = Math.random() * Math.PI * 2;
         at = near.clone().add(new THREE.Vector3(Math.cos(a) * 2.5, 0, Math.sin(a) * 2.5));
+        if (pointSolid(g.world, at.x, 0.5, at.z, 0.6) || !g.map.isActive(zoneAt(at.x, at.z))) at = near.clone();
         g.fx.puff(at.clone().setY(1), 0x302030, 6, 1.4, 0.8);
       } else at = this.pickSpawn();
       this.spawn(key, at);
@@ -158,7 +158,11 @@ export class Waves {
       if (this.bossT <= 0) {
         const key = this.bossQueue.shift();
         const cycle = Math.floor(this.wave / 5);
-        const e = this.spawn(key, this.pickSpawn(), { hpMul: (1 + 0.35 * (cycle - 1)) / this.p.hpMul * this.diff.hp * (1 + 0.04 * this.wave) * (1 + 0.6 * (g.playerCount() - 1)) });
+        const at = g.map.groundSpawn();
+        g.fx.puff(at.clone().setY(0.8), 0xffffff, 24, 2.5, 1.4);
+        g.fx.burst(at.clone().setY(0.4), { count: 40, color: 0xf2f6ff, speed: 8, size: 0.3, life: 1 });
+        // the first boss shows up before most players can reach the Star Forge, so it's softer
+        const e = this.spawn(key, at, { hpMul: (cycle <= 1 ? 0.7 : 1 + 0.35 * (cycle - 1)) / this.p.hpMul * this.diff.hp * (1 + 0.04 * this.wave) * (1 + 0.6 * (g.playerCount() - 1)) });
         this.bosses.push(e);
         g.hud.bossBar(e);
         audio.play(e.T.voice, { vol: 1.6 });

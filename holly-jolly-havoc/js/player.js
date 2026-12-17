@@ -19,7 +19,7 @@ export class Player {
     this.bob = 0; this.stepPhase = 0; this.camY = this.eyeH; this.landK = 0;
     this.dead = false; this.lastHurt = 0; this.onIce = false;
     this.regenDelay = 0;
-    this.downed = false; this.bleedT = 0;
+    this.downed = false; this.bleedT = 0; this.selfRevT = 0; this.kickCd = 0;
     // crouch / slide
     this.crouching = false; this.slideT = 0; this.slideAge = 0; this.slideCd = 0; this.slideBuf = 0;
     this.slideChain = 0; this.slideChainT = 0; this.momentumT = 0; this.slideRoll = 0;
@@ -62,19 +62,25 @@ export class Player {
   push(x, y, z) { this.vel.x += x; this.vel.y += y; this.vel.z += z; if (y > 0) this.onGround = false; }
 
   // ---- online co-op: go down instead of dying, teammates can revive
-  goDown() {
+  // solo: only with Cocoa Comeback, which gets you back up by yourself
+  goDown(selfRevive = false) {
     const g = this.game;
     this.downed = true; this.hp = 0; this.armor = 0; this.bleedT = 30;
+    this.selfRevT = selfRevive ? 6 : 0;
     this.vel.x *= 0.2; this.vel.z *= 0.2;
     this.slideT = 0; this.crouching = false;
     g.stats.downs++;
-    g.arsenal.equip('pistol');
-    g.hud.banner("You're down!", 'Crawl to safety. A teammate can revive you (hold E).', 3);
+    // going down costs every perk you've bought, and you fight back with a pistol
+    g.perks.loseAll();
+    g.arsenal.lastStand(true);
+    if (selfRevive) g.hud.banner("You're down!", 'Cocoa Comeback is kicking in. Hold on!', 3);
+    else g.hud.banner("You're down!", 'Crawl to safety. A teammate can revive you (hold E).', 3);
     audio.play('gameOver', { vol: 0.6 });
   }
   revive(by = '') {
     const g = this.game;
-    this.downed = false; this.hp = Math.ceil(this.maxHp * 0.5); this.invT = 2; this.regenDelay = 0;
+    this.downed = false; this.selfRevT = 0; this.hp = this.maxHp; this.invT = 2.5; this.regenDelay = 0;
+    g.arsenal.lastStand(false);
     g.hud.toast(by ? `${by} revived you!` : 'Revived!', 'health');
     g.hud.pickupFlash('#60ff90');
     audio.play('powerup');
@@ -136,7 +142,10 @@ export class Player {
     if (this.downed) {
       speed *= 0.25;
       // bleeding out, unless someone is reviving us
-      if (!g.mp?.reviver()) { this.bleedT -= dt; if (this.bleedT <= 0) { this.bleedOut(); return; } }
+      if (this.selfRevT > 0) {
+        this.selfRevT -= dt;
+        if (this.selfRevT <= 0) this.revive('Cocoa Comeback');
+      } else if (!g.mp?.reviver()) { this.bleedT -= dt; if (this.bleedT <= 0) { this.bleedOut(); return; } }
     }
     if (this.sprinting) speed *= 1.45;
     if (this.crouching) speed *= 0.5;
@@ -201,6 +210,9 @@ export class Player {
         const d = this.vel.x * n.x + this.vel.z * n.z;
         if (d < 0) { this.vel.x -= d * n.x; this.vel.z -= d * n.z; }
       }
+      // indoors: bump your head on the ceiling
+      const top = g.map.ceilingAt(this.pos.x, this.pos.z) - this.height - 0.05;
+      if (this.pos.y > top) { this.pos.y = top; if (this.vel.y > 0) this.vel.y = 0; }
       const gh = groundHeight(W, this.pos.x, this.pos.z, this.pos.y, this.radius);
       if (this.pos.y <= gh + 1e-3 && this.vel.y <= 0) {
         this.pos.y = gh; this.vel.y = 0; this.onGround = true;
@@ -234,10 +246,9 @@ export class Player {
     this.slideRoll = THREE.MathUtils.lerp(this.slideRoll, this.slideT > 0 ? 0.075 : 0, Math.min(1, dt * 10));
     const targetY = this.pos.y + this.eyeNow - this.landK * 0.15;
     this.camY = Math.abs(this.camY - targetY) > 1 ? targetY : THREE.MathUtils.lerp(this.camY, targetY, Math.min(1, dt * 18));
-    // slow regen when not hurt for a while (only up to half health)
+    // health comes back in full once you've been out of harm's way for a moment
     this.regenDelay -= dt;
-    const regenCap = this.maxHp * 0.5;
-    if (this.regenDelay <= 0 && this.hp < regenCap && !this.downed) this.hp = Math.min(regenCap, this.hp + dt * 4);
+    if (this.regenDelay <= 0 && this.hp < this.maxHp && !this.downed) this.hp = Math.min(this.maxHp, this.hp + dt * (g.gifts.has('cocoa') ? 40 : 20));
   }
 
   // slide physics: friction, a little steering, and bowling over anything in the way
@@ -258,6 +269,18 @@ export class Player {
     if ((this.sprayT -= dt) <= 0 && this.onGround) {
       this.sprayT = 0.035;
       g.fx.burst(this.pos.clone().setY(this.pos.y + 0.1), { count: 2, color: 0xffffff, speed: 2.5, size: 0.14, life: 0.45, dir: { x: -this.vel.x * 0.15, y: 0.9, z: -this.vel.z * 0.15 }, spread: 0.9, gravity: 6 });
+    }
+    // Krampus Kick: sliding into the horde sets off a blast
+    this.kickCd -= dt;
+    if (g.state === 'playing' && hs > 6 && this.kickCd <= 0 && g.perks.has('kick')) {
+      for (const e of g.enemies.list) {
+        if (e.dead) continue;
+        const dx = e.pos.x - this.pos.x, dz = e.pos.z - this.pos.z;
+        if (dx * dx + dz * dz > (e.radius + 1.1) ** 2) continue;
+        this.kickCd = 1.2;
+        g.explode(this.pos.clone().setY(this.pos.y + 0.4), 3.2, 90 * g.damageMul(), 'player', { noSelf: true, weapon: 'boom' });
+        break;
+      }
     }
     // slide tackle
     if (g.state === 'playing' && hs > 6) {
@@ -305,7 +328,7 @@ export class Player {
       audio.play('armorHit', { vol: 0.6 });
     }
     this.hp -= d;
-    this.regenDelay = 6;
+    this.regenDelay = g.gifts.has('cocoa') ? 2.5 : 4.5;
     g.stats.damageTaken += d;
     if (from) {
       const dx = this.pos.x - from.x, dz = this.pos.z - from.z, L = Math.hypot(dx, dz) || 1;
@@ -325,9 +348,14 @@ export class Player {
     }
     if (this.hp <= 0) {
       if (g.mp) { this.goDown(); return; }
+      if (g.perks.has('cocoa')) { this.goDown(true); return; }
       this.hp = 0; this.dead = true; g.gameOver();
     }
   }
-  get dashMax() { return this.game.cheat('dash') ? 0.15 : this.game.gifts.has('sleigh') ? 1.1 : 2.2; }
+  get dashMax() {
+    const g = this.game;
+    if (g.cheat('dash')) return 0.15;
+    return (g.gifts.has('sleigh') ? 1.1 : 2.2) * (g.perks.has('rootbeer') ? 0.6 : 1);
+  }
   heal(n) { this.hp = Math.min(this.maxHp, this.hp + n); }
 }

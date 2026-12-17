@@ -3,7 +3,8 @@
 // (↑ ↑ ↓ ↓ ← → ← → B A). Cheated runs don't save a best score, and cheats
 // are switched off in online games.
 import { WEAPON_ORDER, MAX_WLEVEL } from './weapons.js';
-import { UPGRADES } from './shop.js';
+import { PERK_KEYS } from './perks.js';
+import { DOORS } from './layout.js';
 import { audio } from './audio.js';
 
 const $ = (id) => document.getElementById(id);
@@ -22,13 +23,14 @@ const TOGGLES = [
 
 const ACTIONS = [
   ['cookies', '🍪', '+10,000 Cookies'],
-  ['weapons', '🎁', 'All Weapons'],
+  ['weapons', '🌌', 'Aurora Ray + Rifle'],
   ['levels', '⭐', 'Max Weapon Levels'],
-  ['upgrades', '🔧', 'Max Workshop Upgrades'],
+  ['perks', '🥤', 'Every Perk'],
+  ['doors', '🚪', 'Open Every Door + Power'],
   ['heal', '❤️', 'Refill Health, Armour & Ammo'],
   ['gift', '🎀', "Open a Santa's Gift"],
   ['sugar', '🍬', 'Sugar Rush'],
-  ['naughty', '📜', 'Naughty List (2× dmg)'],
+  ['naughty', '📜', 'Naughty List (insta-kill)'],
   ['killall', '💥', 'Kill All Enemies'],
   ['next', '⏭️', 'Skip to Next Wave'],
   ['yeti', '🦍', 'Summon The Abominable'],
@@ -101,8 +103,7 @@ export class Cheats {
   show() {
     const g = this.game;
     if (this.open) return;
-    // don't fight the workshop or a gift choice for the screen
-    if (g.shopOpen) { g.shopOpen = false; $('shop').classList.add('hidden'); }
+    // don't fight a gift choice for the screen
     if (g.gifts.open) return;
     this.open = true;
     this.fromPause = !$('pause').classList.contains('hidden');
@@ -143,13 +144,20 @@ export class Cheats {
     switch (a) {
       case 'cookies': g.cookies += 10000; msg = '+10,000 cookies'; break;
       case 'weapons': {
-        const cur = A.cur;
-        for (const id of WEAPON_ORDER) if (!A.owned.has(id)) { A.owned.add(id); A.ammo[id] = { mag: A.magSize(id), reserve: A.maxReserve(id) }; }
-        A.equip(cur === 'pistol' ? 'icicle' : cur);
-        msg = 'Every weapon unlocked'; break;
+        // you can only carry two (three with Third Stocking), so hand over the two best
+        const keep = [...A.owned].filter((id) => id !== 'rifle' && id !== 'aurora' && id !== 'pistol').slice(0, Math.max(0, A.limit - 2));
+        for (const id of A.owned) if (!keep.includes(id)) A.drop(id);
+        A.owned = new Set(['rifle', 'aurora', ...keep]); A.tempPistol = false;
+        for (const id of ['rifle', 'aurora']) A.ammo[id] = { mag: A.magSize(id), reserve: A.maxReserve(id) };
+        A.pending = null; A.equip('aurora');
+        msg = 'Aurora Ray and Nutcracker Rifle'; break;
       }
+      case 'perks': for (const k of PERK_KEYS) g.perks.give(k); msg = 'Every perk'; break;
+      case 'doors':
+        for (const d of DOORS) g.map.openDoor(d.id, null, true);
+        g.map.setPower(true, null);
+        msg = 'Every area open, power on'; break;
       case 'levels': for (const id of WEAPON_ORDER) while (A.level[id] < MAX_WLEVEL) A.levelUp(id); msg = 'All weapons at level 5'; break;
-      case 'upgrades': for (const u of UPGRADES) while (g.up[u.id] < u.costs.length) g.applyUpgrade(u.id); msg = 'Workshop maxed out'; break;
       case 'heal':
         P.hp = P.maxHp; P.armor = P.maxArmor;
         for (const id of A.owned) { A.ammo[id].mag = A.magSize(id); A.refill(id, 1); }
@@ -182,7 +190,9 @@ export class Cheats {
   summon(key) {
     const g = this.game, W = g.waves;
     if (!W.p) W.p = W.params(Math.max(1, W.wave));
-    const e = W.spawn(key, W.pickSpawn(), { hpMul: W.diff.hp / W.p.hpMul });
+    const at = g.map.groundSpawn();
+    g.fx.puff(at.clone().setY(0.8), 0xffffff, 24, 2.5, 1.4);
+    const e = W.spawn(key, at, { hpMul: W.diff.hp / W.p.hpMul });
     W.bosses.push(e);
     g.hud.bossBar(e);
     audio.play(e.T.voice, { vol: 1.6 });

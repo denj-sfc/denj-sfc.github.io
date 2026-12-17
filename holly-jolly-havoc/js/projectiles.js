@@ -9,12 +9,21 @@ const KINDS = {
   snowball: { r: 0.2, grav: 18, life: 4 },
   boulder: { r: 0.7, grav: 18, life: 5 },
   rocket: { r: 0.15, grav: 1.5, life: 4 },
+  ray: { r: 0.14, grav: 0, life: 2.5 },
   grenade: { r: 0.18, grav: 20, life: 6, fuse: 1.8 },
 };
 
 function makeMesh(kind) {
   if (kind === 'snowball') return new THREE.Mesh(new THREE.SphereGeometry(0.2, 10, 8), mat('snow', { color: 0xdff0ff }));
   if (kind === 'boulder') return new THREE.Mesh(new THREE.DodecahedronGeometry(0.7, 0), mat('ice', { roughness: 0.2, flatShading: true }));
+  if (kind === 'ray') {
+    const g = new THREE.Group();
+    const core = new THREE.Mesh(new THREE.SphereGeometry(0.1, 10, 8), glowMat(0xd0ffe0));
+    const shell = new THREE.Mesh(new THREE.SphereGeometry(0.2, 12, 8), new THREE.MeshBasicMaterial({ color: 0x40ff90, transparent: true, opacity: 0.45, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
+    shell.scale.z = 2.2;
+    g.add(core, shell);
+    return g;
+  }
   if (kind === 'rocket') {
     const g = new THREE.Group();
     const body = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.5, 10), mat('candy'));
@@ -53,7 +62,7 @@ export class Projectiles {
     m.castShadow = true;
     m.traverse((o) => { o.castShadow = true; });
     this.game.scene.add(m);
-    const p = { kind, K, m, pos: pos.clone(), vel: vel.clone(), life: K.life, fuse: opts.fuse ?? K.fuse ?? 0, owner: opts.owner || 'enemy', dmg: opts.dmg || 10, splash: opts.splash || 0, spin: new THREE.Vector3(Math.random() * 8, Math.random() * 8, Math.random() * 8), trail: 0, bounces: 0 };
+    const p = { kind, K, m, pos: pos.clone(), vel: vel.clone(), life: K.life, fuse: opts.fuse ?? K.fuse ?? 0, owner: opts.owner || 'enemy', dmg: opts.dmg || 10, splash: opts.splash || 0, weapon: opts.weapon, spin: new THREE.Vector3(Math.random() * 8, Math.random() * 8, Math.random() * 8), trail: 0, bounces: 0 };
     this.list.push(p);
     const g = this.game;
     if (g.mp && !opts.net && (p.owner === 'player' || (p.owner === 'enemy' && g.isHost))) {
@@ -119,7 +128,14 @@ export class Projectiles {
       }
       if (!done) {
         p.m.position.copy(p.pos);
-        if (p.kind === 'rocket') {
+        if (p.kind === 'ray') {
+          p.m.lookAt(tv.copy(p.pos).add(p.vel));
+          p.trail -= dt;
+          if (p.trail <= 0) {
+            p.trail = 0.01;
+            g.fx.glow.spawn({ x: p.pos.x, y: p.pos.y, z: p.pos.z, vx: (Math.random() - 0.5) * 0.8, vy: (Math.random() - 0.5) * 0.8, vz: (Math.random() - 0.5) * 0.8, life: 0.35, size: 0.32, size1: 0.02, color: Math.random() < 0.5 ? 0x60ff9a : 0xc0fff0, shape: 0 });
+          }
+        } else if (p.kind === 'rocket') {
           p.m.lookAt(tv.copy(p.pos).add(p.vel));
           p.trail -= dt;
           if (p.trail <= 0) {
@@ -183,7 +199,7 @@ export class Projectiles {
   }
 
   detonate(p, at) {
-    this.game.explode(at.clone(), p.splash || 4.5, p.dmg, 'player', { grenade: p.kind === 'grenade' });
+    this.game.explode(at.clone(), p.splash || 4.5, p.dmg, 'player', { grenade: p.kind === 'grenade', weapon: p.weapon, aurora: p.kind === 'ray' });
   }
 
   clear() { for (const p of this.list) this.game.scene.remove(p.m); this.list = []; }

@@ -50,7 +50,7 @@ renderer.compile(game.vmScene, game.vmCamera);
 $('load-fill').style.width = '100%';
 
 // ------------------------------------------------------------------ screens
-const screens = ['menu', 'howto', 'settings', 'pause', 'shop', 'gift', 'gameover', 'mp', 'lobby'];
+const screens = ['menu', 'howto', 'settings', 'pause', 'gift', 'gameover', 'mp', 'lobby'];
 let returnTo = 'menu';
 function show(id) { for (const s of screens) $(s).classList.toggle('hidden', s !== id); }
 // sub-screens (settings, how to play) replace the screen they were opened from and
@@ -143,15 +143,6 @@ document.addEventListener('pointerlockerror', () => {
   }
 });
 
-// shop keys while the cursor is free
-addEventListener('keydown', (e) => {
-  if (!game.shopOpen || e.repeat) return;
-  if (e.code === 'KeyB' || e.code === 'Escape') game.closeShop(false);
-  else if (e.code === 'KeyN') game.closeShop(true);
-});
-$('shop-close').addEventListener('click', () => game.closeShop(false));
-$('shop-go').addEventListener('click', () => game.closeShop(true));
-
 // game over
 $('btn-again').addEventListener('click', () => (game.mp ? MP.backToLobby() : play()));
 $('btn-menu').addEventListener('click', () => (game.mp ? MP.leave() : toMenu()));
@@ -160,7 +151,6 @@ function toMenu() {
   input.unlock();
   game.state = 'menu';
   game.paused = false;
-  game.shopOpen = false;
   game.gifts.reset();
   game.clear();
   if (game.mp) { game.mp.dispose(); game.mp = null; }

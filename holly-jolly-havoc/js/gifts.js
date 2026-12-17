@@ -1,4 +1,4 @@
-// Santa's Gifts: after wave 3 and every boss wave the player picks one of three
+// Santa's Gifts: after every boss wave the player picks one of three
 // permanent perks for the rest of the run. Each gift can only be taken once.
 import { audio } from './audio.js';
 
@@ -10,17 +10,17 @@ export const GIFTS = {
   frost: { name: 'Jack Frost', icon: '🥶', desc: 'Chilled or frozen foes take +35% damage from every source.' },
   boom: { name: 'Exploding Ornaments', icon: '💥', desc: 'One kill in five bursts in a festive explosion that hurts nearby foes.' },
   jingle: { name: 'Jingle Shells', icon: '🔔', desc: 'Headshot kills put 2 rounds straight back in your magazine.' },
-  keeper: { name: 'Merry Momentum', icon: '🎵', desc: 'Combos last 5 seconds instead of 3, and the multiplier caps at ×4 instead of ×3.' },
-  scrooge: { name: "Scrooge's Savings", icon: '💰', desc: 'Each wave starts with 12% interest on your unspent cookies (up to 600).' },
-  lucky: { name: 'Lucky Star', icon: '⭐', desc: 'Enemies drop pickups twice as often.' },
+  keeper: { name: 'Merry Momentum', icon: '🎵', desc: 'Combos last 5 seconds instead of 3, and build higher for more score and cookies.' },
+  scrooge: { name: "Scrooge's Savings", icon: '💰', desc: 'Each wave starts with 10% interest on your unspent cookies (up to 2,000).' },
+  lucky: { name: 'Lucky Star', icon: '⭐', desc: 'Power-ups drop twice as often, up to 6 a wave.' },
   miracle: { name: 'Christmas Miracle', icon: '✨', desc: 'Once per wave, a hit that would finish you leaves you on 1 health instead.' },
   tinsel: { name: 'Tinsel Armour', icon: '🎗️', desc: '+50 max armour, armour soaks 80% of hits, and each wave starts with 25 armour.' },
-  cocoa: { name: 'Bottomless Mug', icon: '☕', desc: 'Health pickups heal 60 instead of 30 and add 15 armour.' },
+  cocoa: { name: 'Bottomless Mug', icon: '☕', desc: 'Health comes back twice as fast and starts sooner after a hit.' },
   sleigh: { name: 'Sleigh Bells', icon: '🛷', desc: 'Dash recharges twice as fast, and every kill knocks another 0.5s off.' },
   stocking: { name: 'Full Stocking', icon: '🧦', desc: 'Clearing a wave refills your bauble bombs, and they hit 40% harder.' },
 };
 
-export const giftWave = (n) => n === 3 || n % 5 === 0;
+export const giftWave = (n) => n % 5 === 0;
 
 export class Gifts {
   constructor(game) {
@@ -44,7 +44,7 @@ export class Gifts {
   queue() { if (this.available.length) this.pendingT = 1.6; }
 
   update(dt) {
-    if (this.pendingT > 0 && !this.game.shopOpen) {
+    if (this.pendingT > 0) {
       this.pendingT -= dt;
       if (this.pendingT <= 0) this.show();
     }

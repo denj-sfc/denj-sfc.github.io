@@ -2,6 +2,7 @@
 import { WEAPONS, WEAPON_ORDER } from './weapons.js';
 import { POWERS } from './pickups.js';
 import { ARENA } from './world.js';
+import { PERKS } from './perks.js';
 import { TEAM_COLORS } from './remote.js';
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const hex = (c) => '#' + c.toString(16).padStart(6, '0');
@@ -14,17 +15,19 @@ export class Hud {
   constructor(game) {
     this.game = game;
     this.el = {};
-    for (const id of ['hud', 'h-score', 'h-cookies', 'combo', 'h-combo', 'h-combo-fill', 'h-wave', 'h-left', 'boss', 'boss-name', 'boss-fill', 'h-hp', 'h-hp-fill', 'h-armor', 'h-armor-fill', 'h-gren', 'ab-dash-cd', 'slots', 'h-wname', 'h-mag', 'h-res', 'h-reload', 'banner', 'banner-title', 'banner-sub', 'toasts', 'intermission', 'i-wave', 'i-time', 'killfeed', 'crosshair', 'hitmarker', 'frost', 'hurt', 'pickup-flash', 'splats', 'scope', 'dir-layer', 'powers', 'fps', 'minimap']) this.el[id] = $(id);
+    for (const id of ['hud', 'h-score', 'h-cookies', 'combo', 'h-combo', 'h-combo-fill', 'h-wave', 'h-left', 'boss', 'boss-name', 'boss-fill', 'h-hp', 'h-hp-fill', 'h-armor', 'h-armor-fill', 'h-gren', 'ab-dash-cd', 'slots', 'h-wname', 'h-mag', 'h-res', 'h-reload', 'banner', 'banner-title', 'banner-sub', 'toasts', 'intermission', 'i-wave', 'i-time', 'killfeed', 'crosshair', 'hitmarker', 'frost', 'hurt', 'pickup-flash', 'splats', 'scope', 'dir-layer', 'powers', 'fps', 'minimap', 'prompt', 'prompt-text', 'prompt-sub', 'perks', 'zone-tag', 'zone-banner', 'zone-name', 'zone-sub', 'power-banner', 'pb-title', 'pb-sub']) this.el[id] = $(id);
     this.mm = this.el.minimap.getContext('2d');
     this.hitT = 0; this.hurtK = 0; this.bannerT = 0; this.boss = null;
     this.dirs = [];
-    this.slotEls = WEAPON_ORDER.map((id, i) => {
+    // carried weapons: two slots, three with Third Stocking
+    this.slotEls = [0, 1, 2].map((i) => {
       const d = document.createElement('div');
-      d.className = 'slot'; d.textContent = i + 1;
-      d.title = WEAPONS[id].name;
+      d.className = 'slot';
+      d.innerHTML = `${i + 1}<span class="sn"></span>`;
       this.el.slots.appendChild(d);
       return d;
     });
+    this.promptKey = ''; this.zoneT = 0; this.powerT = 0;
     this.last = {};
     this.fpsAcc = 0; this.fpsN = 0; this.fpsT = 0;
   }
@@ -42,7 +45,42 @@ export class Hud {
     this.el['dir-layer'].innerHTML = '';
     this.dirs = [];
     this.el.banner.classList.remove('show');
+    this.el['zone-banner'].classList.remove('show');
+    this.el['power-banner'].classList.remove('show');
+    this.el['zone-tag'].textContent = '';
+    this.zoneT = 0; this.powerT = 0;
+    this.setPrompt(null);
     this.hurtK = 0;
+  }
+
+  // ---- map interaction prompt ("Press E · Open the door" / "🍪 1000")
+  setPrompt(p) {
+    const key = p ? p.text + '|' + (p.sub || '') + '|' + !!p.poor : '';
+    if (key === this.promptKey) return;
+    this.promptKey = key;
+    this.el.prompt.classList.toggle('hidden', !p);
+    if (!p) return;
+    this.el['prompt-text'].innerHTML = p.text;
+    this.el['prompt-sub'].innerHTML = p.sub || '';
+    this.el.prompt.classList.toggle('poor', !!p.poor);
+  }
+  denyPrompt() {
+    const el = this.el.prompt;
+    el.classList.remove('deny'); void el.offsetWidth; el.classList.add('deny');
+  }
+  zoneBanner(name, sub = '') {
+    this.el['zone-name'].textContent = name;
+    this.el['zone-sub'].textContent = sub;
+    this.el['zone-banner'].classList.add('show');
+    this.zoneT = 3;
+  }
+  zoneTag(name) { this.el['zone-tag'].textContent = name; }
+  powerBanner(title, desc, color = '#fff') {
+    this.el['pb-title'].textContent = title;
+    this.el['pb-title'].style.color = color;
+    this.el['pb-sub'].textContent = desc;
+    this.el['power-banner'].classList.add('show');
+    this.powerT = 2.6;
   }
 
   update(dt) {
@@ -67,13 +105,27 @@ export class Hud {
     this.set('res', a.reserve, (v) => { this.el['h-res'].textContent = '/ ' + (v === Infinity ? '∞' : v); });
     const needReload = a.mag <= Math.ceil(A.magSize(A.cur) * 0.25) && a.reserve > 0 && !A.reloading;
     this.set('reloadHint', needReload, (v) => this.el['h-reload'].classList.toggle('hidden', !v));
-    const slotKey = WEAPON_ORDER.map((id) => (A.owned.has(id) ? 1 : 0) + (id === A.cur ? 2 : 0)).join('');
+    const carried = A.carried;
+    const slotKey = carried.map((id) => id + A.level[id]).join() + '|' + A.cur + '|' + A.limit;
     this.set('slots', slotKey, () => {
-      WEAPON_ORDER.forEach((id, i) => {
-        const s = this.slotEls[i];
-        s.className = 'slot ' + (A.owned.has(id) ? 'owned' : 'locked') + (id === A.cur ? ' cur' : '');
+      this.slotEls.forEach((s, i) => {
+        const id = carried[i];
+        s.style.display = i < Math.max(A.limit, carried.length) ? '' : 'none';
+        s.className = 'slot ' + (id ? 'owned' : 'locked') + (id && id === A.cur ? ' cur' : '') + (id && A.level[id] > 1 ? ' lv' + A.level[id] : '');
+        s.title = id ? WEAPONS[id].name : 'Empty';
+        s.lastChild.textContent = id ? WEAPONS[id].name.split(' ').pop() : '';
       });
     });
+    // perks
+    const pkKey = [...g.perks.owned].join();
+    this.set('perks', pkKey, () => {
+      this.el.perks.innerHTML = [...g.perks.owned].map((k) => {
+        const P2 = PERKS[k];
+        return `<div class="perk" title="${esc(P2.name)}" style="color:${hex(P2.color)};border-color:${hex(P2.color)}">${P2.icon}</div>`;
+      }).join('');
+    });
+    if (this.zoneT > 0 && (this.zoneT -= dt) <= 0) this.el['zone-banner'].classList.remove('show');
+    if (this.powerT > 0 && (this.powerT -= dt) <= 0) this.el['power-banner'].classList.remove('show');
     // combo
     const showCombo = g.combo >= 2;
     this.set('comboShow', showCombo, (v) => this.el.combo.classList.toggle('hidden', !v));
@@ -198,21 +250,20 @@ export class Hud {
     c.translate(R, R);
     c.rotate(P.yaw);
     c.translate(-P.pos.x * k, -P.pos.z * k);
-    // arena walls + gates
-    c.strokeStyle = 'rgba(200,215,240,0.7)'; c.lineWidth = 3;
-    c.strokeRect(-ARENA * k, -ARENA * k, ARENA * 2 * k, ARENA * 2 * k);
-    c.fillStyle = 'rgba(120,220,255,0.9)';
-    for (const gt of g.world.gates) c.fillRect(gt.pos.x * k - 4, gt.pos.z * k - 4, 8, 8);
+    // areas (dark until opened)
+    g.map.drawMinimap(c, k, true);
     // landmarks
     c.fillStyle = 'rgba(80,200,120,0.6)';
     c.beginPath(); c.arc(0, 0, 3.4 * k, 0, Math.PI * 2); c.fill();
     if (g.world.pond) { c.fillStyle = 'rgba(140,210,255,0.35)'; c.beginPath(); c.arc(g.world.pond.x * k, g.world.pond.z * k, g.world.pond.r * k, 0, Math.PI * 2); c.fill(); }
     c.fillStyle = 'rgba(255,255,255,0.13)';
     for (const b of g.world.boxes) {
-      if (b.playerOnly || b.noBullet || b.maxY > 20) continue;
+      if (b.playerOnly || b.noBullet || b.off || b.win || b.ceiling || b.door || b.maxY > 20) continue;
       if (Math.abs(b.minX) > ARENA + 2 && Math.abs(b.maxX) > ARENA + 2) continue;
       c.fillRect(b.minX * k, b.minZ * k, (b.maxX - b.minX) * k, (b.maxZ - b.minZ) * k);
     }
+    // doors, windows, machines on top
+    g.map.drawMinimap(c, k, false);
     // pickups
     for (const p of g.pickups.list) { c.fillStyle = PICKUP_COLORS[p.kind]; c.fillRect(p.pos.x * k - 2.5, p.pos.z * k - 2.5, 5, 5); }
     // teammates

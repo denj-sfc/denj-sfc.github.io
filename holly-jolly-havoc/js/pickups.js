@@ -4,12 +4,22 @@ import { TX } from './textures.js';
 import { mat, glowMat, makePresent } from './materials.js';
 import { audio } from './audio.js';
 
+// Power-ups help the whole team. weight = how often each drops.
 export const POWERS = {
-  sugar: { name: 'Sugar Rush', desc: 'Faster moves, faster shots', color: 0xff60c0, time: 12, icon: '🍬' },
-  naughty: { name: 'Naughty List', desc: 'Double damage', color: 0xff3030, time: 12, icon: '📜' },
-  cookies: { name: 'Cookie Jar', desc: 'Double cookies', color: 0xffc040, time: 15, icon: '🍪' },
-  freeze: { name: 'Deep Freeze', desc: 'Every foe frozen solid', color: 0x40c0ff, time: 0, icon: '❄️' },
+  stuffer: { name: 'Stocking Stuffer', desc: 'Full ammo for everyone', color: 0x40ff90, time: 0, icon: '🧦', weight: 9 },
+  naughty: { name: 'Naughty List', desc: 'Everything dies in one hit', color: 0xff3030, time: 20, icon: '📜', weight: 7 },
+  cookies: { name: 'Cookie Jar', desc: 'Double cookies', color: 0xffc040, time: 20, icon: '🍪', weight: 7 },
+  cracker: { name: 'Christmas Cracker', desc: 'Pop! Every enemy gone, +400 cookies', color: 0xff9030, time: 0, icon: '🧨', weight: 4 },
+  elves: { name: 'Elf Repair Crew', desc: 'Every barricade rebuilt, +200 cookies', color: 0x60d0ff, time: 0, icon: '🔨', weight: 5 },
+  freeze: { name: 'Deep Freeze', desc: 'Every foe frozen solid', color: 0x40c0ff, time: 0, icon: '❄️', weight: 4 },
+  sugar: { name: 'Sugar Rush', desc: 'Faster moves, faster shots', color: 0xff60c0, time: 12, icon: '🍬', weight: 5 },
 };
+function pickPower() {
+  const list = Object.entries(POWERS);
+  let r = Math.random() * list.reduce((s, [, p]) => s + p.weight, 0);
+  for (const [k, p] of list) { r -= p.weight; if (r <= 0) return k; }
+  return 'stuffer';
+}
 
 function model(kind, power) {
   const g = new THREE.Group();
@@ -66,12 +76,12 @@ const r2 = (v) => Math.round(v * 100) / 100;
 export class Pickups {
   constructor(game) { this.game = game; this.list = []; }
   spawn(kind, pos, power = null, net = null) {
-    if (kind === 'power' && !power) { const k = Object.keys(POWERS); power = k[(Math.random() * k.length) | 0]; }
+    if (kind === 'power' && !power) power = pickPower();
     const m = model(kind, power);
     m.position.copy(pos); m.position.y = 0.6;
     this.game.scene.add(m);
     const vel = net ? new THREE.Vector3(net.vx, 4, net.vz) : new THREE.Vector3((Math.random() - 0.5) * 3, 4, (Math.random() - 0.5) * 3);
-    const p = { id: net ? net.id : ++pid, kind, power, m, pos: m.position, vel, life: 25, t: Math.random() * 6, bounce: true };
+    const p = { id: net ? net.id : ++pid, kind, power, m, pos: m.position, vel, life: kind === 'power' ? 28 : 25, t: Math.random() * 6, bounce: true };
     this.list.push(p);
     if (this.game.isHost) this.game.mp.event(this.netSpawn(p));
     return p;
@@ -86,8 +96,10 @@ export class Pickups {
   grant(id, by) {
     const i = this.list.findIndex((p) => p.id === id);
     if (i < 0) return;
+    const p = this.list[i];
     this.remove(i);
     this.game.mp.event(['pk-', id, by]);
+    if (p.kind === 'power') this.game.teamPower(p.power, by);
   }
   // client: the host says who got it
   removeFromNet(id, by) {
@@ -99,7 +111,7 @@ export class Pickups {
   }
   update(dt) {
     const g = this.game, P = g.player;
-    const magnet = 3.2 + g.up.magnet * 2;
+    const magnet = 3.2;
     for (let i = this.list.length - 1; i >= 0; i--) {
       const p = this.list[i];
       p.life -= dt; p.t += dt;
@@ -149,7 +161,8 @@ export class Pickups {
     else if (p.kind === 'ammo') { A.refillAll(0.35); audio.play('pickup'); g.hud.toast('Ammo', 'ammo'); g.hud.pickupFlash('#ffd060'); }
     else if (p.kind === 'armor') { P.armor = Math.min(P.maxArmor, P.armor + 25); audio.play('pickup'); g.hud.toast('+25 Armour', 'armor'); g.hud.pickupFlash('#60ff90'); }
     else if (p.kind === 'grenade') { A.grenades = Math.min(A.maxGrenades, A.grenades + 1); audio.play('pickup'); g.hud.toast('+1 Bauble Bomb', 'armor'); }
-    else g.activatePower(p.power);
+    // power-ups: the host shares them with everyone (a client waits for that)
+    else if (!g.isClient) g.teamPower(p.power, g.mp?.you);
     g.fx.sparkle(p.pos, 0xffffff, 10, 3, 0.3);
   }
   clear() { for (let i = this.list.length - 1; i >= 0; i--) this.remove(i); }

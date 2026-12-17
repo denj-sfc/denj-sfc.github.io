@@ -13,11 +13,19 @@ export const WEAPONS = {
   candle: { id: 'candle', name: 'Roman Candle', slot: 4, dmg: 210, splash: 4.8, projectile: 'rocket', speed: 38, rpm: 75, auto: false, mag: 4, reserve: 12, maxReserve: 24, reload: 2.1, spread: 0, adsSpread: 0, moveSpread: 0, bloom: 0, recoil: 0.06, kick: 0.2, headMul: 1, sound: 'launcher', adsFov: 0.85, flash: 0xffa040, price: 1900, desc: 'Festive fireworks with a big confetti boom. Rocket-jump with care.' },
   icicle: { id: 'icicle', name: 'Icicle Lance', slot: 5, dmg: 260, pierce: true, rpm: 60, auto: false, mag: 5, reserve: 15, maxReserve: 30, reload: 2.3, spread: 0.0, adsSpread: 0, moveSpread: 0.035, bloom: 0, recoil: 0.09, kick: 0.22, headMul: 2.5, sound: 'rail', tracer: 0x80e8ff, adsFov: 0.32, scope: true, flash: 0x90f0ff, price: 2600, desc: 'Piercing beam of pure frost. Scope in with right-click.' },
 };
-export const WEAPON_ORDER = ['pistol', 'flurry', 'bauble', 'candle', 'icicle'];
+WEAPONS.rifle = { id: 'rifle', name: 'Nutcracker Rifle', slot: 6, dmg: 34, rpm: 600, auto: true, mag: 30, reserve: 150, maxReserve: 240, reload: 2.0, spread: 0.016, adsSpread: 0.003, moveSpread: 0.03, bloom: 0.006, recoil: 0.014, kick: 0.035, headMul: 2.0, falloff: [30, 60, 0.65], sound: 'rifle', tracer: 0xffe8c0, adsFov: 0.72, flash: 0xffd090, price: 1400, desc: 'Full-auto nutcracker carbine. Hits hard at range.' };
+WEAPONS.aurora = { id: 'aurora', name: 'Aurora Ray', slot: 7, dmg: 300, splash: 2.4, projectile: 'ray', speed: 70, rpm: 170, auto: false, mag: 20, reserve: 100, maxReserve: 160, reload: 2.4, spread: 0.004, adsSpread: 0, moveSpread: 0.01, bloom: 0, recoil: 0.03, kick: 0.08, headMul: 1, sound: 'ray', adsFov: 0.8, flash: 0x60ff90, price: 0, desc: 'Captured northern lights. Only the Mystery Present has one.' };
+export const WEAPON_ORDER = ['pistol', 'flurry', 'bauble', 'candle', 'icicle', 'rifle', 'aurora'];
+// what the Mystery Present hands out, and how often
+export const BOX_WEIGHTS = { flurry: 10, rifle: 10, bauble: 9, icicle: 7, candle: 6, aurora: 3 };
 
-// Workshop upgrades per weapon. Every level multiplies damage by `grow`; each step
-// also changes a few stats, and level 5 unlocks the weapon's signature trick.
+// Star Forge upgrades per weapon. Each level multiplies damage (LEVEL_DMG) and
+// changes a few stats; level 5 unlocks the weapon's signature trick.
 export const MAX_WLEVEL = 5;
+export const LEVEL_DMG = [1, 1.6, 2.0, 2.5, 3.1];
+export const FORGE_COSTS = [5000, 3000, 3500, 4000];
+// forged weapons glow: one colour per level
+const CAMO = [0, 0x40c8ff, 0x40ff80, 0xffc030, 0xff40c0];
 export const WEAPON_LEVELS = {
   pistol: { grow: 1.2, costs: [250, 450, 750, 1100], steps: [
     { text: '+4 magazine', mod: { mag: 4 } },
@@ -49,12 +57,24 @@ export const WEAPON_LEVELS = {
     { text: '30% faster reload', mod: { reload: 0.7 } },
     { text: 'Glacial Lance: freezes everything it pierces', mod: { freezeHit: true }, sig: true },
   ] },
+  rifle: { steps: [
+    { text: '+10 magazine', mod: { mag: 10 } },
+    { text: '30% less recoil and spread', mod: { recoil: 0.7, spread: 0.7, adsSpread: 0.7 } },
+    { text: '+20% fire rate', mod: { rpm: 1.2 } },
+    { text: 'Splinter Rounds: shots pierce', mod: { pierce: true }, sig: true },
+  ] },
+  aurora: { steps: [
+    { text: '+50% blast radius', mod: { splash: 1.5 } },
+    { text: '+10 cells', mod: { mag: 10 } },
+    { text: '+30% fire rate', mod: { rpm: 1.3 } },
+    { text: 'Polar Storm: blasts freeze whatever survives', mod: { freezeBlast: true }, sig: true },
+  ] },
 };
 const ADDITIVE = new Set(['mag', 'pellets']);
 function levelStats(id, lvl) {
   const L = WEAPON_LEVELS[id], w = { ...WEAPONS[id] };
   w.level = lvl;
-  w.dmg = WEAPONS[id].dmg * Math.pow(L.grow, lvl - 1);
+  w.dmg = WEAPONS[id].dmg * LEVEL_DMG[lvl - 1];
   for (let i = 0; i < lvl - 1; i++) {
     for (const [k, v] of Object.entries(L.steps[i].mod)) {
       if (typeof v === 'boolean' || Array.isArray(v) || (k === 'headMul') || k === 'frostbite') w[k] = v;
@@ -239,7 +259,48 @@ function vmCane() {
   mittens(g, [0, 0.02, 0.0]);
   return g;
 }
-const BUILDERS = { pistol: vmPistol, flurry: vmFlurry, bauble: vmBauble, candle: vmCandle, icicle: vmIcicle };
+function vmRifle() {
+  const g = new THREE.Group();
+  const red = mat(null, { color: 0xb3121f, roughness: 0.4, metalness: 0.2 });
+  const gold = mat('gold', { metalness: 0.85, roughness: 0.25 });
+  const wood = mat('planks', { color: 0x9a6038, roughness: 0.6 });
+  const blk = mat(null, { color: 0x3e444e, metalness: 0.25, roughness: 0.5 });
+  Mk(g, new THREE.BoxGeometry(0.07, 0.085, 0.42), red, 0, 0.05, -0.1);
+  Mk(g, new THREE.CylinderGeometry(0.016, 0.018, 0.36, 10), blk, 0, 0.065, -0.48, Math.PI / 2);
+  Mk(g, new THREE.BoxGeometry(0.062, 0.06, 0.26), wood, 0, 0.032, -0.38);
+  for (const z of [-0.29, -0.47]) Mk(g, new THREE.TorusGeometry(0.037, 0.007, 6, 14), gold, 0, 0.042, z);
+  Mk(g, new THREE.BoxGeometry(0.045, 0.15, 0.06), blk, 0, -0.065, -0.13, -0.22);
+  Mk(g, new THREE.BoxGeometry(0.045, 0.12, 0.055), wood, 0, -0.05, 0.03, 0.25);
+  Mk(g, new THREE.BoxGeometry(0.05, 0.075, 0.24), wood, 0, 0.0, 0.2, -0.08);
+  // nutcracker hat on the receiver, then iron sights: rear ring, front post with a bead
+  Mk(g, new THREE.CylinderGeometry(0.022, 0.026, 0.05, 10), mat(null, { color: 0x141414 }), 0, 0.115, 0.1);
+  Mk(g, new THREE.BoxGeometry(0.03, 0.022, 0.02), blk, 0, 0.1, -0.02);
+  Mk(g, new THREE.TorusGeometry(0.012, 0.004, 8, 18), blk, 0, 0.112, -0.02);
+  Mk(g, new THREE.BoxGeometry(0.02, 0.022, 0.02), blk, 0, 0.083, -0.6);
+  Mk(g, new THREE.BoxGeometry(0.006, 0.026, 0.008), blk, 0, 0.1, -0.6);
+  glowDot(g, 0xffd040, 0, 0.112, -0.6, 0.0035);
+  mittens(g, [0, -0.045, 0.06], [0, -0.01, -0.36]);
+  return { g, muzzle: new THREE.Vector3(0, 0.065, -0.67), sightY: 0.112, hip: [0.26, -0.24, -0.47], ads: -0.36 };
+}
+function vmAurora() {
+  const g = new THREE.Group();
+  const silver = mat('metal', { color: 0xd8dde8, metalness: 0.6, roughness: 0.3 });
+  const dark = mat(null, { color: 0x2a3040, metalness: 0.4, roughness: 0.4 });
+  const gold = mat('gold', { metalness: 0.85, roughness: 0.25 });
+  const glow = new THREE.MeshBasicMaterial({ color: 0x60ff9a, toneMapped: false });
+  Mk(g, new THREE.CylinderGeometry(0.05, 0.06, 0.3, 14), silver, 0, 0.05, -0.1, Math.PI / 2);
+  Mk(g, new THREE.CylinderGeometry(0.034, 0.034, 0.24, 14), new THREE.MeshStandardMaterial({ color: 0x9affd0, transparent: true, opacity: 0.35, roughness: 0.05 }), 0, 0.05, -0.32, Math.PI / 2);
+  Mk(g, new THREE.CylinderGeometry(0.012, 0.012, 0.26, 8), glow, 0, 0.05, -0.32, Math.PI / 2);
+  for (let i = 0; i < 4; i++) Mk(g, new THREE.TorusGeometry(0.04, 0.008, 6, 16), dark, 0, 0.05, -0.22 - i * 0.065);
+  Mk(g, new THREE.CylinderGeometry(0.03, 0.078, 0.06, 18), silver, 0, 0.05, -0.47, Math.PI / 2);
+  Mk(g, new THREE.SphereGeometry(0.024, 10, 8), glow, 0, 0.05, -0.5);
+  for (let i = 0; i < 3; i++) { const a = (i / 3) * Math.PI * 2; Mk(g, new THREE.BoxGeometry(0.012, 0.05, 0.12), gold, Math.cos(a) * 0.06, 0.05 + Math.sin(a) * 0.06, -0.05, 0, 0, a); }
+  Mk(g, new THREE.BoxGeometry(0.045, 0.13, 0.06), dark, 0, -0.05, -0.02, 0.25);
+  const reticle = reflexSight(g, 0, 0.13, -0.12, 0x60ff9a, 'dot', 0.9);
+  mittens(g, [0, -0.05, 0.03], [0, -0.025, -0.3]);
+  return { g, muzzle: new THREE.Vector3(0, 0.05, -0.52), sightY: 0.13, hip: [0.26, -0.24, -0.45], ads: -0.34, reticle, glowCore: glow };
+}
+const BUILDERS = { pistol: vmPistol, flurry: vmFlurry, bauble: vmBauble, candle: vmCandle, icicle: vmIcicle, rifle: vmRifle, aurora: vmAurora };
 
 // The same gun models for other players' avatars, without the first-person mittens.
 export function worldGun(id) {
@@ -293,6 +354,8 @@ export class Arsenal {
     this.fireCd = 0; this.reloadT = 0; this.reloading = false; this.switchT = 0; this.meleeT = 0; this.meleeCd = 0; this.grenT = 0;
     this.ads = 0; this.bloom = 0; this.recoil = 0; this.recoilYaw = 0; this.kick = 0; this.flashT = 0; this.buffer = 0;
     this.grenades = 2; this.maxGrenades = 4;
+    this.tempPistol = false; this.drinkT = 0;
+    for (const id of WEAPON_ORDER) this.applyCamo(id);
     this.sway = new THREE.Vector2(); this.swayV = new THREE.Vector2();
     this.shellPhase = 0;
     for (const id of WEAPON_ORDER) this.models[id].g.visible = id === this.cur;
@@ -312,25 +375,87 @@ export class Arsenal {
     this.level[id]++;
     // top up the magazine to its new size so the upgrade is felt straight away
     if (this.owned.has(id)) this.ammo[id].mag = Math.max(this.ammo[id].mag, this.magSize(id));
+    this.applyCamo(id);
   }
-  magSize(id) { return Math.round(this.stats(id).mag * (1 + this.game.up.mag * 0.25)); }
-  maxReserve(id) { const w = WEAPONS[id]; return w.reserve === Infinity ? Infinity : Math.round(w.maxReserve * (1 + this.game.up.mag * 0.25)); }
+  magSize(id) { return Math.round(this.stats(id).mag); }
+  // forged weapons carry half as much ammo again
+  maxReserve(id) { const w = WEAPONS[id]; return w.reserve === Infinity ? Infinity : Math.round(w.maxReserve * (this.level[id] > 1 ? 1.5 : 1)); }
+  // how many weapons you can carry (Third Stocking adds one)
+  get limit() { return 2 + (this.game.perks?.has('stocking') ? 1 : 0); }
+  get carried() { return [...this.owned]; }
 
+  // pick up a weapon: when your hands are full it replaces the one you're holding
   give(id) {
-    if (this.owned.has(id)) { this.refill(id, 1); return; }
-    this.owned.add(id);
+    if (this.owned.has(id) && !(id === 'pistol' && this.tempPistol)) { this.refill(id, 1, true); this.equip(id); return; }
+    if (id === 'pistol' && this.tempPistol) this.tempPistol = false;
+    else if (this.owned.size >= this.limit) {
+      const out = this.pending && this.owned.has(this.pending) ? this.pending : this.cur;
+      this.owned = new Set([...this.owned].map((w) => (w === out ? id : w)));
+      this.drop(out);
+    } else this.owned.add(id);
     this.ammo[id] = { mag: this.magSize(id), reserve: WEAPONS[id].reserve };
     this.equip(id);
   }
-  refill(id, frac = 1) {
+  // a weapon left behind forgets its forge level
+  drop(id) { this.level[id] = 1; this.applyCamo(id); }
+  // lost the Third Stocking: the last weapon in the list goes
+  trimToLimit() {
+    while (this.owned.size > this.limit + (this.tempPistol ? 1 : 0)) {
+      const list = [...this.owned].filter((w) => !(w === 'pistol' && this.tempPistol));
+      const out = list[list.length - 1];
+      this.owned.delete(out); this.drop(out);
+      if (this.cur === out || this.pending === out) { this.pending = null; this.equip([...this.owned][0]); }
+    }
+  }
+  // downed: everyone gets a pistol, even if they swapped theirs away
+  lastStand(on) {
+    if (on) {
+      if (!this.owned.has('pistol')) { this.owned.add('pistol'); this.tempPistol = true; this.ammo.pistol = { mag: this.magSize('pistol'), reserve: Infinity }; }
+      this.reloading = false;
+      this.equip('pistol');
+    } else if (this.tempPistol) {
+      this.tempPistol = false;
+      this.owned.delete('pistol');
+      const first = [...this.owned][0];
+      if (first) { this.pending = null; this.equip(first); }
+    }
+  }
+  refill(id, frac = 1, mag = false) {
     const a = this.ammo[id], mx = this.maxReserve(id);
+    if (mag) a.mag = Math.max(a.mag, this.magSize(id));
     if (mx === Infinity) return;
     a.reserve = Math.min(mx, a.reserve + Math.ceil(mx * frac));
+  }
+  // Star Forge: a level up, full ammo and a quick look at it
+  forge(id) {
+    this.levelUp(id);
+    this.refill(id, 1, true);
+    this.ammo[id].mag = this.magSize(id);
+    this.pending = id; this.switchT = 0.45; this.reloading = false;
+  }
+  levelText(id) {
+    const lvl = this.level[id];
+    if (lvl >= MAX_WLEVEL) return 'Fully forged';
+    const step = WEAPON_LEVELS[id].steps[lvl - 1];
+    return `+${Math.round((LEVEL_DMG[lvl] / LEVEL_DMG[lvl - 1] - 1) * 100)}% damage, ${step.text.charAt(0).toLowerCase() + step.text.slice(1)}`;
+  }
+  drinkAnim() { this.drinkT = 1.0; this.reloading = false; }
+  applyCamo(id) {
+    const vm = this.models[id], lvl = this.level?.[id] ?? 1;
+    if (!vm) return;
+    if (!vm.orig) { vm.orig = new Map(); vm.g.traverse((o) => { if (o.isMesh && o.material.emissive) vm.orig.set(o, o.material); }); }
+    for (const [o, m] of vm.orig) {
+      if (lvl <= 1) { o.material = m; continue; }
+      if (!o.userData.camo) { o.userData.camo = m.clone(); }
+      const c = o.userData.camo;
+      c.emissive.setHex(CAMO[lvl]); c.emissiveIntensity = 0.32;
+      o.material = c;
+    }
   }
   refillAll(frac) { for (const id of this.owned) this.refill(id, frac); }
 
   equip(id) {
-    if (!this.owned.has(id) || id === this.pending || (id === this.cur && !this.pending)) return;
+    if (!id || !this.owned.has(id) || id === this.pending || (id === this.cur && !this.pending)) return;
     if (this.game.player.downed && id !== 'pistol') return;
     this.pending = id;
     this.switchT = 0.32;
@@ -339,7 +464,7 @@ export class Arsenal {
     audio.play('swap');
   }
   cycle(dir) {
-    const list = WEAPON_ORDER.filter((w) => this.owned.has(w));
+    const list = [...this.owned];
     const i = list.indexOf(this.pending || this.cur);
     this.equip(list[(i + dir + list.length) % list.length]);
   }
@@ -372,14 +497,15 @@ export class Arsenal {
     }
     // inputs
     if (!g.locked) return this.animate(dt);
-    for (let i = 0; i < WEAPON_ORDER.length; i++) if (input.pressed('Digit' + (i + 1))) this.equip(WEAPON_ORDER[i]);
+    const carried = [...this.owned];
+    for (let i = 0; i < 3; i++) if (input.pressed('Digit' + (i + 1)) && carried[i]) this.equip(carried[i]);
     if (input.wheel) { this.cycle(input.wheel > 0 ? 1 : -1); }
     if (input.pressed('KeyR')) this.startReload();
     if ((input.pressed('KeyV') || input.pressed('KeyF')) && this.meleeCd <= 0) this.melee();
     if (input.pressed('KeyG') && this.grenades > 0 && this.grenT <= 0) this.throwGrenade();
     if (this.grenT > 0) this.grenT -= dt;
 
-    const wantAds = input.mouse.right && !P.sprinting && this.switchT <= 0 && this.meleeT <= 0;
+    const wantAds = input.mouse.right && !P.sprinting && this.switchT <= 0 && this.meleeT <= 0 && this.drinkT <= 0;
     this.ads += ((wantAds ? 1 : 0) - this.ads) * Math.min(1, dt * 12);
 
     // reload progress
@@ -405,7 +531,8 @@ export class Arsenal {
     const clicked = input.mouse.leftPressed;
     if (clicked) this.buffer = 0.18;
     const wants = w.auto ? trig : (this.buffer > 0);
-    if (wants && this.fireCd <= 0 && this.switchT <= 0 && this.meleeT <= 0) {
+    if (this.drinkT > 0) this.drinkT -= dt;
+    if (wants && this.fireCd <= 0 && this.switchT <= 0 && this.meleeT <= 0 && this.drinkT <= 0) {
       const a = this.ammo[this.cur];
       if (w.shellReload && this.reloading && a.mag > 0) this.reloading = false;
       if (!this.reloading) {
@@ -442,7 +569,7 @@ export class Arsenal {
       for (let i = 0; i < n; i++) {
         const d = dir.clone();
         if (n > 1) d.addScaledVector(_r, (i ? 1 : -1) * 0.035).normalize();
-        g.projectiles.spawn('rocket', muzzle.clone().addScaledVector(d, 0.2).addScaledVector(_r, n > 1 ? (i ? 0.12 : -0.12) : 0), d.multiplyScalar(w.speed), { owner: 'player', dmg: w.dmg * dmgMul, splash: w.splash });
+        g.projectiles.spawn(w.projectile, muzzle.clone().addScaledVector(d, 0.2).addScaledVector(_r, n > 1 ? (i ? 0.12 : -0.12) : 0), d.multiplyScalar(w.speed), { owner: 'player', dmg: w.dmg * dmgMul, splash: w.splash, weapon: this.cur });
       }
       g.stats.shots++;
     } else {
@@ -490,6 +617,8 @@ export class Arsenal {
           if (w.freezeHit) e.freeze(e.T.boss ? 0.35 : 1.6);
         }
         if (rec.head) { head = true; g.stats.headshots++; }
+        // points for every hit that doesn't kill (kills pay out separately)
+        if (!wasDead && !e.dead && e.hp > 0) g.hitPoints(e);
         if (!wasDead && (e.dead || e.hp <= 0)) {
           killed = true;
           if (rec.head && g.gifts.has('jingle')) { const am = this.ammo[this.cur]; am.mag = Math.min(this.magSize(this.cur), am.mag + 2); }
@@ -593,6 +722,7 @@ export class Arsenal {
       if ((dx * flat.x + dz * flat.z) / (d || 1) < 0.35 && d > e.radius + 0.5) continue;
       const pt = e.center.clone();
       e.hurt(60 * g.damageMul(), { point: pt, dir: flat.clone(), knock: 9, weapon: 'melee' });
+      if (!e.dead && e.hp > 0) g.hitPoints(e);
       g.fx.number(pt, 60 * g.damageMul(), 'normal');
       g.fx.burst(pt, { count: 12, color: e.T.gib, speed: 5, size: 0.15 });
       g.fx.sparkle(pt, 0xff4050, 5, 3, 0.3);
@@ -608,7 +738,7 @@ export class Arsenal {
     cam.getWorldDirection(_f);
     const start = cam.localToWorld(new THREE.Vector3(-0.2, -0.1, -0.5));
     const v = _f.clone().multiplyScalar(18); v.y += 4; v.add(P.vel.clone().multiplyScalar(0.5));
-    g.projectiles.spawn('grenade', start, v, { owner: 'player', dmg: 170 * g.damageMul() * (g.gifts.has('stocking') ? 1.4 : 1), splash: 5.2 });
+    g.projectiles.spawn('grenade', start, v, { owner: 'player', dmg: 170 * g.damageMul() * (g.gifts.has('stocking') ? 1.4 : 1), splash: 5.2, weapon: 'boom' });
     audio.play('throw');
   }
 
@@ -650,7 +780,9 @@ export class Arsenal {
       if (vm.pump) vm.pump.position.z = -0.28 + Math.sin(this.shellPhase * Math.PI) * 0.06 + (this.fireCd > 0 ? Math.sin(Math.max(0, this.fireCd) / (60 / w.rpm) * Math.PI) * 0.08 : 0);
     }
     // switching: lower then raise
-    if (this.switchT > 0) { const k = Math.sin((this.switchT / 0.32) * Math.PI); y -= k * 0.25; rx -= k * 0.6; }
+    if (this.switchT > 0) { const k = Math.sin(Math.min(1, this.switchT / 0.32) * Math.PI); y -= k * 0.25; rx -= k * 0.6; }
+    // drinking a perk: the gun drops out of view for a moment
+    if (this.drinkT > 0) { const k = Math.sin(Math.min(1, this.drinkT / 1.0) * Math.PI); y -= k * 0.45; rx -= k * 0.9; }
     // melee: the gun dips while the candy cane swings across
     if (this.meleeT > 0) {
       this.meleeT -= dt;
@@ -668,6 +800,7 @@ export class Arsenal {
     if (vm.reticle) vm.reticle.material.opacity = 0.25 + ads * 0.75;
     if (vm.tip) vm.tip.visible = this.ammo.candle.mag > 0 && !(this.reloading && this.cur === 'candle');
     if (vm.core) vm.core.color.setHSL(0.53, 1, 0.55 + Math.sin(performance.now() * 0.006) * 0.15);
+    if (vm.glowCore) vm.glowCore.color.setHSL(0.4, 1, 0.55 + Math.sin(performance.now() * 0.01) * 0.2);
     // muzzle flash
     this.flashT -= dt;
     if (this.flashT <= 0) { for (const id of WEAPON_ORDER) this.models[id].flash.visible = false; this.vmLight.intensity = 0; }

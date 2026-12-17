@@ -1,27 +1,63 @@
-// Builds the arena: a walled winter village square with eight enchanted gates.
+// Builds Frostmere village: nine zones on a 3×3 grid (see layout.js), walled off from
+// each other, with doors and snowdrifts to buy through, barricaded windows the horde
+// tears open, four indoor buildings and the great tree in the Town Square.
 import * as THREE from 'three';
 import { TX, mulberry32 } from './textures.js';
 import { mat, glowMat, tiledBox, scaleUV, mesh, makePresent } from './materials.js';
+import { ZONES, ZONE_KEYS, DOORS, WINDOWS, LINES, EDGE, DOOR_W, DOOR_H, WIN_W, BOARDS, isVertical, zoneCenter } from './layout.js';
 
-export const ARENA = 36;          // wall centre line
-const WALL_T = 1.4, WALL_H = 2.8;
-const GATE_OFF = 16, GATE_W = 4.4;
+export const ARENA = EDGE;            // outer wall line
+const OUT_H = 2.8;                    // outdoor wall height
+const WIN_H = 2.3;                    // window opening height
 
 const BULB_COLORS = [0xff3040, 0x30ff70, 0xffc840, 0x4090ff, 0xfff0d0, 0xff60d0];
 
+// a sign with big text, drawn on a canvas
+const signCache = new Map();
+export function signTexture(title, sub = '', { w = 512, h = 256, bg = '#3a2414', fg = '#ffe7b0', accent = '#ffcf5a' } = {}) {
+  const key = [title, sub, w, h, bg, fg].join('|');
+  if (signCache.has(key)) return signCache.get(key);
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  const x = c.getContext('2d');
+  x.fillStyle = bg; x.fillRect(0, 0, w, h);
+  // wood grain
+  x.globalAlpha = 0.14;
+  for (let i = 0; i < 26; i++) { x.fillStyle = i % 2 ? '#000' : '#fff'; x.fillRect(0, (i / 26) * h + Math.sin(i * 7) * 3, w, 2 + (i % 3)); }
+  x.globalAlpha = 1;
+  x.strokeStyle = accent; x.lineWidth = 8; x.strokeRect(8, 8, w - 16, h - 16);
+  x.fillStyle = fg; x.textAlign = 'center'; x.textBaseline = 'middle';
+  const big = sub ? h * 0.3 : h * 0.4;
+  x.font = `bold ${big}px "Trebuchet MS", sans-serif`;
+  let tw = x.measureText(title).width;
+  if (tw > w * 0.88) { x.font = `bold ${big * (w * 0.88) / tw}px "Trebuchet MS", sans-serif`; }
+  x.shadowColor = 'rgba(0,0,0,0.6)'; x.shadowBlur = 6;
+  x.fillText(title, w / 2, sub ? h * 0.38 : h / 2);
+  if (sub) {
+    x.fillStyle = accent; x.font = `bold ${h * 0.22}px "Trebuchet MS", sans-serif`;
+    tw = x.measureText(sub).width;
+    if (tw > w * 0.88) x.font = `bold ${h * 0.22 * (w * 0.88) / tw}px "Trebuchet MS", sans-serif`;
+    x.fillText(sub, w / 2, h * 0.72);
+  }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
+  signCache.set(key, t);
+  return t;
+}
+
 export function buildWorld(scene, quality = 2) {
-  const W = { boxes: [], cyls: [], spawns: [], gates: [], pond: null, anim: [], emitters: [], lamps: [] };
+  const W = { boxes: [], cyls: [], emitters: [], lamps: [], doors: [], windows: [], lights: [], fires: [], powerMats: [], anim: [] };
   const rnd = mulberry32(1234);
   const bulbs = [];      // {x,y,z,c}
   const icicles = [];    // {x,y,z,s}
+  const lightBudget = quality >= 2 ? 3 : quality >= 1 ? 1 : 0; // outdoor lamp lights
 
   const addCollider = (x, y, z, w, h, d, extra = {}) => {
     const b = { minX: x - w / 2, maxX: x + w / 2, minY: y, maxY: y + h, minZ: z - d / 2, maxZ: z + d / 2, ...extra };
     W.boxes.push(b);
     return b;
   };
+  W.addCollider = addCollider;
   // Box resting on y, centred on x,z.
-  const addBox = (w, h, d, x, y, z, material, { tile = 2, collide = true, cast = true, rotY = 0, parent = scene } = {}) => {
+  const addBox = (w, h, d, x, y, z, material, { tile = 2, collide = true, cast = true, rotY = 0, parent = scene, extra = {} } = {}) => {
     const m = mesh(tiledBox(w, h, d, tile), material, { cast });
     m.position.set(x, y + h / 2, z);
     m.rotation.y = rotY;
@@ -29,34 +65,39 @@ export function buildWorld(scene, quality = 2) {
     if (collide) {
       const sw = rotY ? Math.abs(Math.cos(rotY)) * w + Math.abs(Math.sin(rotY)) * d : w;
       const sd = rotY ? Math.abs(Math.sin(rotY)) * w + Math.abs(Math.cos(rotY)) * d : d;
-      addCollider(x, y, z, sw, h, sd);
+      addCollider(x, y, z, sw, h, sd, extra);
     }
     return m;
   };
   const addCyl = (x, z, r, h, y = 0) => W.cyls.push({ x, z, r, minY: y, maxY: y + h });
+  W.addBox = addBox; W.addCyl = addCyl;
+  // a box spanning [a, b] along a wall line
+  const segBox = (vert, at, a, b, y0, y1, T, material, tile, extra) => {
+    const len = b - a, mid = (a + b) / 2;
+    if (len <= 0.01 || y1 - y0 <= 0.01) return null;
+    return vert ? addBox(T, y1 - y0, len, at, y0, mid, material, { tile, extra }) : addBox(len, y1 - y0, T, mid, y0, at, material, { tile, extra });
+  };
+  const at3 = (vert, line, along, y = 0) => (vert ? new THREE.Vector3(line, y, along) : new THREE.Vector3(along, y, line));
 
   // ---------------------------------------------------------------- sky, fog, lights
   scene.background = TX.sky;
   scene.fog = new THREE.FogExp2(0x1d2f57, 0.0135);
-
-  // the environment map (graphics.js) adds soft fill light, so the hemisphere is dimmer
   const hemi = new THREE.HemisphereLight(0x9ab8ff, 0x3a3550, 0.75);
   scene.add(hemi);
   const moonDir = new THREE.Vector3(-0.45, 0.62, -0.64).normalize();
   const moon = new THREE.DirectionalLight(0xc4d8ff, 1.5);
-  moon.position.copy(moonDir).multiplyScalar(60);
+  moon.position.copy(moonDir).multiplyScalar(70);
   moon.target.position.set(0, 0, 0);
   if (quality >= 1) {
     moon.castShadow = true;
     const s = quality >= 2 ? 2048 : 1024;
     moon.shadow.mapSize.set(s, s);
     const c = moon.shadow.camera;
-    c.left = -48; c.right = 48; c.top = 48; c.bottom = -48; c.near = 1; c.far = 140;
+    c.left = -50; c.right = 50; c.top = 50; c.bottom = -50; c.near = 1; c.far = 160;
     moon.shadow.bias = -0.0005; moon.shadow.normalBias = 0.04;
   }
   scene.add(moon, moon.target);
   W.moonLight = moon;
-
   const moonSprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: TX.moon, fog: false, depthWrite: false, toneMapped: false, color: 0xffffff }));
   moonSprite.position.copy(moonDir).multiplyScalar(380);
   moonSprite.scale.setScalar(70);
@@ -67,86 +108,445 @@ export function buildWorld(scene, quality = 2) {
   ground.rotation.x = -Math.PI / 2;
   scene.add(ground);
   W.groundMat = ground.material; W.moonDir = moonDir;
-  const plaza = mesh(scaleUV(new THREE.CircleGeometry(10.5, 48), 6), mat('cobble', { roughness: 0.8, polygonOffset: true, polygonOffsetFactor: -2 }), { cast: false });
-  plaza.rotation.x = -Math.PI / 2; plaza.position.y = 0.01;
-  scene.add(plaza);
-  // gentle snow drifts for variety (decorative)
-  const driftGeo = new THREE.SphereGeometry(1, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2);
   const snowMat = mat('snow', { roughness: 0.95 });
-  for (let i = 0; i < 26; i++) {
-    const a = rnd() * Math.PI * 2, r = 12 + rnd() * 22;
-    const x = Math.cos(a) * r, z = Math.sin(a) * r;
-    const d = mesh(driftGeo, snowMat, { cast: false });
-    d.scale.set(2 + rnd() * 3, 0.12 + rnd() * 0.12, 1.6 + rnd() * 2.5);
-    d.position.set(x, -0.05, z);
-    d.rotation.y = rnd() * 3;
-    scene.add(d);
+  const cobble = mat('cobble', { roughness: 0.8, polygonOffset: true, polygonOffsetFactor: -2 });
+  const flat = (w, d, x, z, material, rep, y = 0.012) => {
+    const m = mesh(scaleUV(new THREE.PlaneGeometry(w, d), w / rep, d / rep), material, { cast: false });
+    m.rotation.x = -Math.PI / 2; m.position.set(x, y, z);
+    scene.add(m);
+    return m;
+  };
+  const plaza = mesh(scaleUV(new THREE.CircleGeometry(10.5, 48), 6), cobble, { cast: false });
+  plaza.rotation.x = -Math.PI / 2; plaza.position.y = 0.012;
+  scene.add(plaza);
+  flat(5, 24, 0, -24, cobble, 3.5);      // workshop yard lane
+  flat(7, 24, 0, 24, cobble, 3.5);       // market street
+  flat(24, 5, 24, 0, cobble, 3.5);       // depot lane
+  const driftGeo = new THREE.SphereGeometry(1, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2);
+  for (const k of ['yard', 'pond', 'depot', 'market', 'square']) {
+    const [x0, x1, z0, z1] = ZONES[k].rect;
+    for (let i = 0; i < 5; i++) {
+      const d = mesh(driftGeo, snowMat, { cast: false });
+      d.scale.set(1.5 + rnd() * 2.5, 0.1 + rnd() * 0.1, 1.2 + rnd() * 2);
+      d.position.set(x0 + 3 + rnd() * (x1 - x0 - 6), -0.05, z0 + 3 + rnd() * (z1 - z0 - 6));
+      d.rotation.y = rnd() * 3;
+      scene.add(d);
+    }
   }
 
-  // ---------------------------------------------------------------- perimeter walls + gates
+  const plankMat = mat('planks', { color: 0xc29a6a, roughness: 0.8 });
+  const hay = mat(null, { color: 0xd8b860, roughness: 1 });
+  const pointLight = (x, y, z, color, intensity, range, { flicker = 0, power = false } = {}) => {
+    const L = new THREE.PointLight(color, intensity, range, 1.6);
+    L.position.set(x, y, z);
+    scene.add(L);
+    W.lights.push({ L, base: intensity, flicker, power, seed: rnd() * 10 });
+    return L;
+  };
+  const hangLamp = (x, y, z, color = 0xffd28a) => {
+    const cord = mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.8, 4), mat(null, { color: 0x222222 }));
+    cord.position.set(x, y + 0.4, z); scene.add(cord);
+    const shade = mesh(new THREE.ConeGeometry(0.45, 0.35, 12, 1, true), mat('metal', { color: 0x2a4a3a, metalness: 0.5, roughness: 0.5, side: THREE.DoubleSide }));
+    shade.position.set(x, y, z); scene.add(shade);
+    const bulb = mesh(new THREE.SphereGeometry(0.14, 10, 8), glowMat(color));
+    bulb.position.set(x, y - 0.12, z); scene.add(bulb);
+  };
+
+  // ---------------------------------------------------------------- walls between zones
   const stone = mat('stone', { roughness: 0.9 });
-  const A = ARENA;
-  const segs = [[-A - WALL_T / 2, -GATE_OFF - GATE_W / 2], [-GATE_OFF + GATE_W / 2, GATE_OFF - GATE_W / 2], [GATE_OFF + GATE_W / 2, A + WALL_T / 2]];
-  const barrierMat = new THREE.MeshBasicMaterial({ map: TX.barrier, transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, color: 0x88ddff, toneMapped: false });
-  W.barrierMat = barrierMat;
   const candy = mat('candy', { roughness: 0.35 });
-  for (const side of ['n', 's', 'e', 'w']) {
-    const horiz = side === 'n' || side === 's';
-    const sgn = side === 'n' || side === 'w' ? -1 : 1;
-    for (const [a, b] of segs) {
-      const len = b - a, mid = (a + b) / 2;
-      const [x, z, w, d] = horiz ? [mid, sgn * A, len, WALL_T] : [sgn * A, mid, WALL_T, len];
-      addBox(w, WALL_H, d, x, 0, z, stone, { tile: 2.8 });
-      addBox(w + 0.2, 0.3, d + 0.2, x, WALL_H, z, snowMat, { tile: 3, collide: false });
-      addCollider(x, WALL_H, z, w, 40, d, { noBullet: true });
-      // string lights sagging along the top of the wall
-      const n = Math.floor(len / 0.9);
-      for (let i = 0; i <= n; i++) {
-        const t = i / n, along = a + t * len;
-        const py = WALL_H - 0.14 - Math.sin((((along - a) / 3) % 1) * Math.PI) * 0.3;
-        const off = (WALL_T / 2 + 0.05) * -sgn;
-        bulbs.push(horiz ? { x: along, y: py, z: sgn * A + off } : { x: sgn * A + off, y: py, z: along });
+  const wood = mat('planks', { roughness: 0.85 });
+  const darkWood = mat('planks', { roughness: 0.8, color: 0x8a6448 });
+  const zoneWall = (k) => mat(ZONES[k].wall, { roughness: 0.9, ...(ZONES[k].wall === 'planks' ? { color: 0xd8a878 } : {}) });
+  const doorsOn = (vert, line, a, b) => DOORS.filter((d) => isVertical(d.x, d.z) === vert && (vert ? d.x : d.z) === line && (vert ? d.z : d.x) > a && (vert ? d.z : d.x) < b);
+  const winsOn = (vert, line, a, b) => WINDOWS.map((w, i) => ({ ...w, i })).filter((w) => isVertical(w.x, w.z) === vert && (vert ? w.x : w.z) === line && (vert ? w.z : w.x) > a && (vert ? w.z : w.x) < b);
+  for (const vert of [true, false]) {
+    for (const line of LINES) {
+      for (let s = 0; s < 3; s++) {
+        const a = LINES[s], b = LINES[s + 1];
+        // zones either side of this stretch of wall
+        const mid = (a + b) / 2;
+        const side = (o) => { const p = vert ? [line + o, mid] : [mid, line + o]; return ZONE_KEYS.find((k) => { const [x0, x1, z0, z1] = ZONES[k].rect; return p[0] > x0 && p[0] < x1 && p[1] > z0 && p[1] < z1; }) || null; };
+        const zA = side(-1), zB = side(1);
+        const indoor = [zA, zB].filter((k) => k && ZONES[k].indoor);
+        const outer = !zA || !zB;
+        const H = indoor.length ? Math.max(...indoor.map((k) => ZONES[k].ceil)) : OUT_H;
+        const T = outer ? 1.2 : 0.8;
+        const material = indoor.length ? zoneWall(indoor[0]) : stone;
+        const tile = indoor.length ? (ZONES[indoor[0]].wall === 'ginger' ? 3 : 2.4) : 2.8;
+        const ops = [...doorsOn(vert, line, a, b).map((d) => ({ t: vert ? d.z : d.x, w: DOOR_W, h: DOOR_H, door: d })), ...winsOn(vert, line, a, b).map((w) => ({ t: vert ? w.z : w.x, w: WIN_W, h: WIN_H, win: w }))].sort((p, q) => p.t - q.t);
+        let cur = a - (s === 0 ? T / 2 : 0);
+        const end = b + (s === 2 ? T / 2 : 0);
+        // invisible and tall: nobody climbs or rocket-jumps over a wall
+        const tall = (p, q, y0) => { if (q - p > 0.01) { const m = (p + q) / 2; if (vert) addCollider(line, y0, m, T, 60 - y0, q - p, { noBullet: true, hard: true }); else addCollider(m, y0, line, q - p, 60 - y0, T, { noBullet: true, hard: true }); } };
+        for (const o of ops) {
+          segBox(vert, line, cur, o.t - o.w / 2, 0, H, T, material, tile, { hard: true });
+          tall(cur, o.t - o.w / 2, H);
+          // lintel above the opening
+          if (H > o.h) segBox(vert, line, o.t - o.w / 2, o.t + o.w / 2, o.h, H, T, material, tile, { hard: true });
+          if (o.door) tall(o.t - o.w / 2, o.t + o.w / 2, Math.max(H, DOOR_H + 0.25));
+          cur = o.t + o.w / 2;
+        }
+        segBox(vert, line, cur, end, 0, H, T, material, tile, { hard: true });
+        tall(cur, end, H);
+        if (!indoor.length) {
+          // snow on top and lights sagging along it
+          const cap = vert ? new THREE.BoxGeometry(T + 0.2, 0.3, b - a + T) : new THREE.BoxGeometry(b - a + T, 0.3, T + 0.2);
+          const cm = mesh(cap, snowMat); cm.position.copy(at3(vert, line, mid, H + 0.15)); scene.add(cm);
+          const n = Math.floor((b - a) / 0.9);
+          for (const sgn of outer ? [zA ? 1 : -1].map((q) => -q) : [-1, 1]) {
+            for (let i = 0; i <= n; i++) {
+              const t = i / n, along = a + t * (b - a);
+              if (ops.some((o) => Math.abs(o.t - along) < o.w / 2 + 0.2)) continue;
+              const py = H - 0.14 - Math.sin((((along - a) / 3) % 1) * Math.PI) * 0.3;
+              const p = at3(vert, line + sgn * (T / 2 + 0.05), along, py);
+              bulbs.push({ x: p.x, y: p.y, z: p.z });
+            }
+          }
+        }
+        for (const o of ops) {
+          if (o.door) buildDoor(o.door, vert, H, T, !indoor.length);
+          else buildWindow(o.win, vert, H, T, material);
+        }
       }
-    }
-    for (const g of [-GATE_OFF, GATE_OFF]) {
-      const [gx, gz] = horiz ? [g, sgn * A] : [sgn * A, g];
-      // pillars with lanterns
-      for (const e of [-1, 1]) {
-        const off = e * (GATE_W / 2 + 0.6);
-        const [px, pz] = horiz ? [gx + off, gz] : [gx, gz + off];
-        addBox(1.2, 3.6, 1.6, px, 0, pz, stone, { tile: 2.8 });
-        addBox(1.4, 0.3, 1.8, px, 3.6, pz, snowMat, { collide: false });
-        addCollider(px, 3.6, pz, 1.2, 40, 1.6, { noBullet: true });
-        const lantern = mesh(new THREE.BoxGeometry(0.45, 0.6, 0.45), glowMat(0xffc56a));
-        lantern.position.set(px, 4.2, pz);
-        scene.add(lantern);
-        W.lamps.push(new THREE.Vector3(px, 4.2, pz));
-      }
-      // candy cane arch over the gate
-      const arch = mesh(new THREE.TorusGeometry(GATE_W / 2 + 0.6, 0.16, 10, 28, Math.PI), candy);
-      arch.position.set(gx, 3.6, gz);
-      if (!horiz) arch.rotation.y = Math.PI / 2;
-      scene.add(arch);
-      const wreath = mesh(new THREE.TorusGeometry(0.55, 0.2, 8, 18), mat('pine'));
-      wreath.position.set(gx, 4.6 + GATE_W / 2 - 0.4, gz);
-      if (!horiz) wreath.rotation.y = Math.PI / 2;
-      scene.add(wreath);
-      // enchanted barrier: blocks the player, lets the horde through
-      const bw = GATE_W + 0.2;
-      const plane = new THREE.Mesh(new THREE.PlaneGeometry(bw, 3.6), barrierMat);
-      plane.position.set(gx, 1.8, gz);
-      if (!horiz) plane.rotation.y = Math.PI / 2;
-      scene.add(plane);
-      if (horiz) addCollider(gx, 0, gz, bw, 60, 0.6, { playerOnly: true });
-      else addCollider(gx, 0, gz, 0.6, 60, bw, { playerOnly: true });
-      const out = new THREE.Vector3(horiz ? gx : gx + sgn * 8, 0, horiz ? gz + sgn * 8 : gz);
-      const inside = new THREE.Vector3(horiz ? gx : gx - sgn * 3, 0, horiz ? gz - sgn * 3 : gz);
-      W.spawns.push(out);
-      W.gates.push({ pos: new THREE.Vector3(gx, 0, gz), inside, out, horiz });
     }
   }
 
-  // ---------------------------------------------------------------- the great tree
+  // ---------------------------------------------------------------- doors and snowdrifts
+  function buildDoor(def, vert, H, T, outdoor) {
+    const c = new THREE.Vector3(def.x, 0, def.z);
+    const [cbx, cbz] = zoneCenter(def.b);
+    const g = new THREE.Group();
+    g.position.copy(c);
+    if (vert) g.rotation.y = Math.PI / 2;
+    g.userData.dynamic = true;
+    scene.add(g);
+    // collider fills the gap (bullets stop at it too)
+    const box = vert ? addCollider(def.x, 0, def.z, T + 0.1, 60, DOOR_W, { hard: true, door: def.id }) : addCollider(def.x, 0, def.z, DOOR_W, 60, T + 0.1, { hard: true, door: def.id });
+    const parts = [];
+    if (def.kind === 'drift') {
+      // pillars + candy cane arch, then a heap of snow and presents in the gap
+      for (const e of [-1, 1]) {
+        const p = at3(vert, vert ? def.x : def.z, (vert ? def.z : def.x) + e * (DOOR_W / 2 + 0.55));
+        addBox(1.1, 3.6, 1.1, p.x, 0, p.z, stone, { tile: 2.8, collide: true, extra: { hard: true } });
+        addBox(1.3, 0.3, 1.3, p.x, 3.6, p.z, snowMat, { collide: false });
+        const lantern = mesh(new THREE.BoxGeometry(0.4, 0.55, 0.4), glowMat(0xffc56a));
+        lantern.position.set(p.x, 4.15, p.z);
+        scene.add(lantern);
+        W.lamps.push(new THREE.Vector3(p.x, 4.15, p.z));
+      }
+      const arch = mesh(new THREE.TorusGeometry(DOOR_W / 2 + 0.55, 0.16, 10, 28, Math.PI), candy);
+      arch.position.set(c.x, 3.6, c.z);
+      if (vert) arch.rotation.y = Math.PI / 2;
+      scene.add(arch);
+      const heap = mesh(new THREE.SphereGeometry(1, 18, 10, 0, Math.PI * 2, 0, Math.PI / 2), snowMat);
+      heap.scale.set(DOOR_W / 2 + 0.3, 2.3, 1.3);
+      g.add(heap); parts.push(heap);
+      for (let i = 0; i < 5; i++) {
+        const s = 0.5 + rnd() * 0.35;
+        const p = makePresent(s, s * 0.8, s, i);
+        p.position.set(-1.2 + i * 0.6, 0.6 + rnd() * 1.0, (rnd() - 0.5) * 1.4);
+        p.rotation.set(rnd() * 0.6, rnd() * 3, rnd() * 0.6);
+        g.add(p); parts.push(p);
+      }
+      // sawhorse barrier
+      const bar = mesh(new THREE.BoxGeometry(DOOR_W + 0.4, 0.22, 0.08), candy);
+      bar.position.set(0, 1.1, 0.0); g.add(bar); parts.push(bar);
+    } else {
+      // two wooden doors with a wreath
+      const red = mat('planks', { color: 0xa84a3a, roughness: 0.75 });
+      const gold = mat('gold', { metalness: 0.8, roughness: 0.3 });
+      for (const e of [-1, 1]) {
+        const hinge = new THREE.Group();
+        hinge.position.set(e * DOOR_W / 2, 0, 0);
+        const leaf = mesh(tiledBox(DOOR_W / 2 - 0.04, DOOR_H - 0.05, 0.14, 1.4), red);
+        leaf.position.set(-e * (DOOR_W / 4), (DOOR_H - 0.05) / 2, 0);
+        hinge.add(leaf);
+        const knob = mesh(new THREE.SphereGeometry(0.06, 8, 6), gold);
+        knob.position.set(-e * (DOOR_W / 2 - 0.25), 1.15, 0.1); hinge.add(knob);
+        const knob2 = knob.clone(); knob2.position.z = -0.1; hinge.add(knob2);
+        for (const y of [0.5, DOOR_H - 0.6]) { const strap = mesh(new THREE.BoxGeometry(DOOR_W / 2 - 0.2, 0.08, 0.16), mat('metal', { color: 0x333333, metalness: 0.6, roughness: 0.4 })); strap.position.set(-e * DOOR_W / 4, y, 0); hinge.add(strap); }
+        g.add(hinge); parts.push(hinge);
+        hinge.userData.e = e;
+      }
+      for (const z of [-0.12, 0.12]) {
+        const wreath = mesh(new THREE.TorusGeometry(0.32, 0.11, 8, 18), mat('pine'));
+        wreath.position.set(0, 2.5, z); g.add(wreath); parts.push(wreath);
+      }
+      // frame
+      const frame = mat('planks', { color: 0x6a4a30 });
+      for (const e of [-1, 1]) addBox(vert ? T + 0.25 : 0.22, DOOR_H + 0.1, vert ? 0.22 : T + 0.25, c.x + (vert ? 0 : e * (DOOR_W / 2 + 0.11)), 0, c.z + (vert ? e * (DOOR_W / 2 + 0.11) : 0), frame, { collide: false });
+      addBox(vert ? T + 0.25 : DOOR_W + 0.5, 0.22, vert ? DOOR_W + 0.5 : T + 0.25, c.x, DOOR_H, c.z, frame, { collide: false });
+    }
+    // price signs on both faces
+    const sign = new THREE.MeshBasicMaterial({ map: signTexture(def.kind === 'drift' ? 'Snowdrift' : ZONES[def.b].name, `${def.cost} cookies`), toneMapped: false });
+    const signs = [];
+    for (const e of [-1, 1]) {
+      const sm = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 0.75), sign);
+      sm.position.set(0, def.kind === 'drift' ? 1.55 : 1.75, e * (T / 2 + (def.kind === 'drift' ? 0.75 : 0.12)));
+      if (e < 0) sm.rotation.y = Math.PI;
+      g.add(sm); signs.push(sm);
+    }
+    // which side of the door zone b is on, for swinging the doors into it
+    const intoB = vert ? Math.sign(cbx - def.x) : Math.sign(cbz - def.z);
+    W.doors.push({ def, g, box, parts, signs, vert, intoB, open: false, t: 0 });
+  }
+
+  // ---------------------------------------------------------------- barricaded windows
+  function buildWindow(def, vert, H, T, wallMat) {
+    const [cx, cz] = zoneCenter(def.zone);
+    const n = vert ? [Math.sign(cx - def.x), 0] : [0, Math.sign(cz - def.z)];
+    const t = [-n[1], n[0]];
+    const c = new THREE.Vector3(def.x, 0, def.z);
+    // frame posts and a sill
+    const frame = mat('planks', { color: 0x5a3c26 });
+    for (const e of [-1, 1]) {
+      const p = c.clone().add(new THREE.Vector3(t[0] * e * (WIN_W / 2 + 0.08), 0, t[1] * e * (WIN_W / 2 + 0.08)));
+      addBox(vert ? T + 0.2 : 0.16, WIN_H, vert ? 0.16 : T + 0.2, p.x, 0, p.z, frame, { collide: false });
+    }
+    addBox(vert ? T + 0.2 : WIN_W + 0.3, 0.16, vert ? WIN_W + 0.3 : T + 0.2, c.x, WIN_H - 0.08, c.z, frame, { collide: false });
+    addBox(vert ? T + 0.3 : WIN_W + 0.3, 0.25, vert ? WIN_W + 0.3 : T + 0.3, c.x, 0, c.z, snowMat, { collide: false });
+    // boards (dynamic: they come and go)
+    const g = new THREE.Group();
+    g.userData.dynamic = true;
+    g.position.copy(c);
+    g.rotation.y = Math.atan2(n[0], n[1]);
+    scene.add(g);
+    const planks = [];
+    for (let i = 0; i < BOARDS; i++) {
+      const p = mesh(new THREE.BoxGeometry(WIN_W + 0.35, 0.24, 0.07), plankMat);
+      p.position.set((rnd() - 0.5) * 0.1, 0.45 + i * 0.38, T / 2 + 0.07);
+      p.rotation.z = (rnd() - 0.5) * 0.35;
+      p.userData.base = { x: p.position.x, y: p.position.y, z: p.position.z, rz: p.rotation.z };
+      g.add(p); planks.push(p);
+    }
+    // one collider: always blocks players, blocks enemies while any board is up
+    const win = { i: def.i, zone: def.zone, c, n, t, boards: BOARDS, planks, g, tearer: null, tearT: 0, anim: [] };
+    win.box = vert ? addCollider(def.x, 0, def.z, T + 0.3, 60, WIN_W + 0.1, { win, hard: true }) : addCollider(def.x, 0, def.z, WIN_W + 0.1, 60, T + 0.3, { win, hard: true });
+    win.spawn = c.clone().add(new THREE.Vector3(-n[0] * 2.6, 0, -n[1] * 2.6));
+    win.inside = c.clone().add(new THREE.Vector3(n[0] * 1.6, 0, n[1] * 1.6));
+    W.windows[def.i] = win;
+  }
+
+  function checkerMat() {
+    const c = document.createElement('canvas'); c.width = c.height = 256;
+    const x = c.getContext('2d');
+    for (let j = 0; j < 4; j++) for (let i = 0; i < 4; i++) { x.fillStyle = (i + j) % 2 ? '#f3e7e2' : '#c84a5a'; x.fillRect(i * 64, j * 64, 64, 64); }
+    x.globalAlpha = 0.08;
+    for (let i = 0; i < 400; i++) { x.fillStyle = Math.random() < 0.5 ? '#000' : '#fff'; x.fillRect(Math.random() * 256, Math.random() * 256, 2, 2); }
+    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8;
+    return new THREE.MeshStandardMaterial({ map: t, roughness: 0.35, metalness: 0.05, polygonOffset: true, polygonOffsetFactor: -2 });
+  }
+
+  const INTERIORS = {
+    factory(Z) {
+      // generator room in the north-west corner
+      const brick = zoneWall('factory');
+      addBox(0.4, Z.ceil, 7.5, -29, 0, -32.25, brick, { tile: 2.4, extra: { hard: true } });
+      addBox(2.4, Z.ceil, 0.4, -34.8, 0, -28.5, brick, { tile: 2.4, extra: { hard: true } });
+      addBox(2.0, Z.ceil, 0.4, -30.0, 0, -28.5, brick, { tile: 2.4, extra: { hard: true } });
+      addBox(5.2, Z.ceil - 2.7, 0.4, -32.4, 2.7, -28.5, brick, { tile: 2.4, collide: false });
+      const sign = new THREE.Mesh(new THREE.PlaneGeometry(1.8, 0.6), new THREE.MeshBasicMaterial({ map: signTexture('GENERATOR', '', { bg: '#2a2a2a', fg: '#ffd040', accent: '#ffd040' }), toneMapped: false }));
+      sign.position.set(-32.4, 3.1, -28.28); scene.add(sign);
+      // the generator: a humming iron box with glass tubes
+      const iron = mat('metal', { color: 0x4a5058, metalness: 0.6, roughness: 0.45 });
+      addBox(3, 2, 1.5, -32.6, 0, -34.9, iron, { tile: 1 });
+      const tubeM = new THREE.MeshStandardMaterial({ color: 0x40ff90, emissive: 0x30ff80, emissiveIntensity: 0.15, roughness: 0.1, transparent: true, opacity: 0.8 });
+      W.powerMats.push({ m: tubeM, off: 0.15, on: 2.2 });
+      for (let i = 0; i < 4; i++) { const tb = mesh(new THREE.CylinderGeometry(0.16, 0.16, 1.1, 12), tubeM); tb.position.set(-33.9 + i * 0.85, 2.55, -34.9); scene.add(tb); }
+      for (let i = 0; i < 3; i++) { const pipe = mesh(new THREE.CylinderGeometry(0.1, 0.1, Z.ceil - 2, 8), iron); pipe.position.set(-34.2 + i * 1.6, 2 + (Z.ceil - 2) / 2, -35.5); scene.add(pipe); }
+      // conveyor belts with toys
+      const beltM = mat(null, { color: 0x2a2a2e, roughness: 0.7 });
+      const frameM = mat('metal', { color: 0xc8a040, metalness: 0.6, roughness: 0.4 });
+      for (const [bx, bz, len] of [[-21, -27, 9], [-22, -19.5, 10]]) {
+        addBox(len, 0.75, 1.3, bx, 0, bz, frameM, { tile: 1 });
+        addBox(len + 0.1, 0.08, 1.15, bx, 0.75, bz, beltM, { collide: false });
+        for (let i = 0; i < len / 0.9; i++) { const r = mesh(new THREE.CylinderGeometry(0.09, 0.09, 1.35, 8), frameM); r.rotation.x = Math.PI / 2; r.position.set(bx - len / 2 + 0.4 + i * 0.9, 0.7, bz); scene.add(r); }
+        for (let i = 0; i < 4; i++) { const s = 0.4 + rnd() * 0.25; const p = makePresent(s, s, s, i + bz); p.position.set(bx - len / 2 + 1 + i * (len - 2) / 3, 0.83, bz + (rnd() - 0.5) * 0.4); p.rotation.y = rnd(); scene.add(p); }
+        W.addCollider(bx, 0.75, bz, len, 0.55, 1.3);
+      }
+      // pillars, shelves of presents
+      for (const [px, pz] of [[-26.5, -23.3], [-16.5, -23.3]]) { const col = mesh(new THREE.CylinderGeometry(0.35, 0.4, Z.ceil, 12), mat('brick')); col.position.set(px, Z.ceil / 2, pz); scene.add(col); addCyl(px, pz, 0.4, Z.ceil); }
+      for (const [sx, len] of [[-31, 6], [-16.5, 5]]) {
+        addBox(len, 0.1, 0.8, sx, 0.05, -12.9, darkWood, { collide: false });
+        for (const y of [0.9, 1.8, 2.7]) addBox(len, 0.08, 0.8, sx, y, -12.9, darkWood, { collide: false });
+        for (const e of [-1, 1]) addBox(0.1, 2.8, 0.8, sx + e * len / 2, 0, -12.9, darkWood, { collide: false });
+        W.addCollider(sx, 0, -12.9, len, 2.8, 0.8);
+        for (let i = 0; i < len * 2; i++) { const s = 0.35 + rnd() * 0.2; const p = makePresent(s, s, s, i); p.position.set(sx - len / 2 + 0.3 + (i % (len * 1)) * 0.95, 0.12 + Math.floor(i / len) * 0.9, -12.9); p.rotation.y = rnd(); scene.add(p); }
+      }
+      hangLamp(-21, 5.2, -27); hangLamp(-21, 5.2, -18); hangLamp(-32.5, 5.2, -32, 0xff8060);
+      pointLight(-21, 4.6, -27, 0xffd8a0, 26, 22, { power: true });
+      pointLight(-21, 4.6, -18, 0xffd8a0, 26, 22, { power: true });
+    },
+    chapel(Z) {
+      const pew = mat('planks', { color: 0x9a6a48, roughness: 0.7 });
+      for (const px of [20.2, 27.8]) for (const pz of [-29, -26, -23, -20, -17]) {
+        addBox(3.4, 0.5, 0.55, px, 0, pz, pew, { tile: 1.5 });
+        addBox(3.4, 0.55, 0.12, px, 0.5, pz + 0.28, pew, { tile: 1.5, collide: false });
+        W.addCollider(px, 0.5, pz + 0.28, 3.4, 0.55, 0.12);
+      }
+      // altar dais
+      addBox(10, 0.25, 3.6, 24, 0, -34.2, mat('stone', { color: 0xdde4f0 }), { tile: 1.5 });
+      const cloth = mesh(new THREE.BoxGeometry(2.4, 1.05, 0.9), mat('felt', { color: 0xb01828 }));
+      void cloth;
+      for (const px of [16, 32]) for (const pz of [-30, -18]) {
+        const col = mesh(scaleUV(new THREE.CylinderGeometry(0.45, 0.5, Z.ceil, 14), 2, 3), mat('stone', { color: 0xe8eef8 }));
+        col.position.set(px, Z.ceil / 2, pz); scene.add(col); addCyl(px, pz, 0.5, Z.ceil);
+      }
+      // stained glass high on the walls
+      const glassTex = stainedGlass();
+      const glassM = new THREE.MeshBasicMaterial({ map: glassTex, toneMapped: false, color: 0xbbbbbb });
+      const panes = [[18, -35.55, 0], [30, -35.55, 0], [24, -35.55, 0], [35.55, -30, -Math.PI / 2], [35.55, -18, -Math.PI / 2], [12.45, -30, Math.PI / 2], [12.45, -18, Math.PI / 2]];
+      for (const [gx, gz, ry] of panes) {
+        const p = new THREE.Mesh(new THREE.PlaneGeometry(1.6, 2.6), glassM);
+        p.position.set(gx, gx === 24 ? 5.2 : 4.4, gz); p.rotation.y = ry;
+        scene.add(p);
+      }
+      // candles on stands either side of the forge
+      for (const cx of [19.5, 28.5]) {
+        addBox(0.5, 1.1, 0.5, cx, 0.25, -34.6, mat('gold', { metalness: 0.8, roughness: 0.3 }), { tile: 0 });
+        for (let i = 0; i < 3; i++) {
+          const cnd = mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.3, 8), mat(null, { color: 0xfff4e0 }));
+          cnd.position.set(cx - 0.15 + i * 0.15, 1.5, -34.6); scene.add(cnd);
+          const fl = mesh(new THREE.SphereGeometry(0.035, 6, 4), glowMat(0xffc060)); fl.position.set(cx - 0.15 + i * 0.15, 1.69, -34.6); scene.add(fl);
+        }
+      }
+      hangLamp(24, 6.2, -26, 0xcfe4ff); hangLamp(24, 6.2, -18, 0xcfe4ff);
+      pointLight(24, 5.5, -24, 0xbcd4ff, 30, 26);
+      pointLight(24, 3, -32.5, 0xffc080, 14, 10, { flicker: 0.1 });
+    },
+    cabin(Z) {
+      const logs = zoneWall('cabin');
+      addBox(6.5, Z.ceil, 0.3, -32.75, 0, 24.5, logs, { tile: 2.4, extra: { hard: true } });
+      addBox(5.5, Z.ceil, 0.3, -23.75, 0, 24.5, logs, { tile: 2.4, extra: { hard: true } });
+      addBox(3.0, Z.ceil - 2.7, 0.3, -28, 2.7, 24.5, logs, { tile: 2.4, collide: false });
+      // fireplace with a crackling fire
+      const fs = mat('stone', { color: 0xb0a898 });
+      addBox(3, 2.2, 1.0, -17, 0, 12.9, fs, { tile: 1.5 });
+      addBox(1.8, Z.ceil - 2.2, 0.8, -17, 2.2, 12.8, fs, { tile: 1.5, collide: false });
+      const hole = mesh(new THREE.PlaneGeometry(1.5, 1.1), mat(null, { color: 0x140806, roughness: 1 }));
+      hole.position.set(-17, 0.65, 13.42); scene.add(hole);
+      const fireM = new THREE.MeshBasicMaterial({ color: 0xff8a30, toneMapped: false, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false });
+      for (let i = 0; i < 3; i++) { const f = mesh(new THREE.ConeGeometry(0.22, 0.7, 6), fireM, { cast: false }); f.position.set(-17.4 + i * 0.4, 0.45, 13.3); f.userData.dynamic = true; scene.add(f); W.fires.push(f); }
+      addBox(3.3, 0.2, 1.3, -17, 2.2, 13.0, darkWood, { collide: false });
+      for (let i = 0; i < 4; i++) { const sk = mesh(new THREE.BoxGeometry(0.3, 0.45, 0.06), mat('knit', { color: [0xc0182a, 0x1d8a44, 0xffffff, 0xc0182a][i] })); sk.position.set(-18.2 + i * 0.8, 1.95, 13.7); scene.add(sk); }
+      pointLight(-17, 1.2, 14.4, 0xff9040, 22, 16, { flicker: 0.35 });
+      // table, benches, rug, bunks
+      addBox(2.6, 0.8, 1.1, -21, 0, 18.5, darkWood, { tile: 1.2 });
+      for (const e of [-1, 1]) addBox(2.4, 0.45, 0.4, -21, 0, 18.5 + e * 0.95, darkWood, { tile: 1.2 });
+      const rug = mesh(new THREE.CircleGeometry(2.4, 32), mat('knit', { color: 0xb02a2a, polygonOffset: true, polygonOffsetFactor: -4 }), { cast: false });
+      rug.rotation.x = -Math.PI / 2; rug.position.set(-17, 0.02, 17); scene.add(rug);
+      for (const bx of [-31, -25.2]) {
+        addBox(2.2, 0.5, 1.0, bx, 0, 35, darkWood, { tile: 1.2 });
+        addBox(2.2, 0.2, 1.0, bx, 1.6, 35, darkWood, { collide: false });
+        for (const y of [0.5, 1.8]) { const m = mesh(new THREE.BoxGeometry(2.0, 0.18, 0.85), mat('felt', { color: y < 1 ? 0x2a5aa0 : 0x1d7a44 })); m.position.set(bx, y + 0.09, 35); scene.add(m); }
+        for (const e of [-1, 1]) addBox(0.12, 2.1, 0.12, bx + e * 1.05, 0, 34.5, darkWood, { collide: false });
+        W.addCollider(bx, 0.5, 35, 2.2, 1.6, 1.0);
+      }
+      // antlers over the fireplace
+      const ant = mat(null, { color: 0xe8dcc0, roughness: 0.6 });
+      for (const e of [-1, 1]) for (let i = 0; i < 3; i++) { const a = mesh(new THREE.CylinderGeometry(0.03, 0.04, 0.5, 5), ant); a.position.set(-17 + e * (0.25 + i * 0.12), 3.4 + i * 0.12, 13.25); a.rotation.z = -e * (0.6 + i * 0.3); scene.add(a); }
+      hangLamp(-26, 4.0, 19, 0xffc070);
+      pointLight(-26, 3.6, 19, 0xffc070, 16, 16, { flicker: 0.08 });
+    },
+    bakery(Z) {
+      // oven
+      const ob = mat('brick', { color: 0xd09070 });
+      addBox(3.2, 2.4, 1.3, 25, 0, 35.2, ob, { tile: 1.5 });
+      const mouthM = new THREE.MeshBasicMaterial({ color: 0xff7a20, toneMapped: false });
+      const mouth = new THREE.Mesh(new THREE.PlaneGeometry(1.6, 0.8), mouthM); mouth.position.set(25, 0.95, 34.53); mouth.rotation.y = Math.PI; scene.add(mouth);
+      W.fires.push(mouth);
+      pointLight(25, 1.1, 33.6, 0xff8030, 18, 12, { flicker: 0.25 });
+      // counters with cakes
+      const counterM = mat(null, { color: 0xf2e6d8, roughness: 0.4 });
+      addBox(9, 1.0, 1.1, 20.5, 0, 21, mat('ginger'), { tile: 1.5 });
+      addBox(9.2, 0.08, 1.25, 20.5, 1.0, 21, counterM, { collide: false });
+      addBox(1.1, 1.0, 6, 28.5, 0, 24.5, mat('ginger'), { tile: 1.5 });
+      addBox(1.25, 0.08, 6.2, 28.5, 1.0, 24.5, counterM, { collide: false });
+      const icing = [0xffffff, 0xff9ad0, 0x9ad8ff, 0xfff0a0];
+      for (let i = 0; i < 6; i++) {
+        const cake = mesh(new THREE.CylinderGeometry(0.32, 0.32, 0.36, 18), mat(null, { color: icing[i % 4], roughness: 0.35 }));
+        cake.position.set(17 + i * 1.4, 1.26, 21); scene.add(cake);
+        const cherry = mesh(new THREE.SphereGeometry(0.07, 8, 6), mat(null, { color: 0xd01020, roughness: 0.2 })); cherry.position.set(17 + i * 1.4, 1.5, 21); scene.add(cherry);
+      }
+      // giant cookies on the walls and flour sacks
+      const cookieM = mat('ginger', { color: 0xf0c890 });
+      for (const [gx, gz, ry] of [[13, 30, Math.PI / 2], [35, 26.5, -Math.PI / 2], [20, 12.6, 0], [30, 12.6, 0]]) {
+        const ck = mesh(new THREE.CylinderGeometry(0.8, 0.8, 0.12, 24), cookieM); ck.rotation.set(Math.PI / 2, 0, ry); ck.position.set(gx, 3, gz); scene.add(ck);
+        for (let i = 0; i < 5; i++) { const ch = mesh(new THREE.SphereGeometry(0.09, 6, 4), mat(null, { color: 0x3a1a0a })); ch.position.set(gx + (gz === 12.6 ? (rnd() - 0.5) * 1 : 0), 3 + (rnd() - 0.5) * 1, gz + (gz === 12.6 ? 0.08 : (rnd() - 0.5) * 1)); scene.add(ch); }
+      }
+      for (let i = 0; i < 4; i++) { const sack = mesh(new THREE.SphereGeometry(0.45, 12, 8), mat('felt', { color: 0xe8dcc8 })); sack.scale.set(1, 1.3, 0.8); sack.position.set(33.6, 0.55, 33.5 - i * 0.95); scene.add(sack); }
+      W.addCollider(33.6, 0, 32.1, 1.0, 1.2, 4);
+      for (const [px, pz] of [[18, 29], [31, 29]]) { const cane = mesh(new THREE.CylinderGeometry(0.3, 0.3, Z.ceil, 14), candy); cane.position.set(px, Z.ceil / 2, pz); scene.add(cane); addCyl(px, pz, 0.32, Z.ceil); }
+      hangLamp(21, 4.4, 26, 0xffe0b0); hangLamp(28, 4.4, 17, 0xffe0b0);
+      pointLight(23, 4, 23, 0xffd8b0, 22, 22);
+    },
+  };
+
+  function stainedGlass() {
+    const c = document.createElement('canvas'); c.width = 128; c.height = 208;
+    const x = c.getContext('2d');
+    x.fillStyle = '#1a1a22'; x.fillRect(0, 0, 128, 208);
+    const cols = ['#d0203a', '#2a60d0', '#20a050', '#e0b020', '#8040c0', '#20b0c0'];
+    const r = mulberry32(9);
+    for (let j = 0; j < 13; j++) for (let i = 0; i < 8; i++) { x.fillStyle = cols[(r() * cols.length) | 0]; x.fillRect(i * 16 + 2, j * 16 + 2, 13, 13); }
+    x.fillStyle = '#ffe070'; x.beginPath();
+    for (let i = 0; i < 10; i++) { const a = (i / 10) * Math.PI * 2 - Math.PI / 2, rr = i % 2 ? 14 : 34; x.lineTo(64 + Math.cos(a) * rr, 70 + Math.sin(a) * rr); }
+    x.fill();
+    x.globalCompositeOperation = 'destination-in';
+    x.beginPath(); x.moveTo(0, 208); x.lineTo(0, 64); x.arc(64, 64, 64, Math.PI, 0); x.lineTo(128, 208); x.fill();
+    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+    return t;
+  }
+
+  // ---------------------------------------------------------------- indoor buildings
+  const roofM = mat('roof', { roughness: 0.85 });
+  for (const k of ZONE_KEYS) {
+    const Z = ZONES[k];
+    if (!Z.indoor) continue;
+    const [x0, x1, z0, z1] = Z.rect, cx = (x0 + x1) / 2, cz = (z0 + z1) / 2, w = x1 - x0, d = z1 - z0;
+    // floor and ceiling
+    const fm = Z.floor === 'planks' ? mat('planks', { roughness: 0.7, color: 0xd0a070, polygonOffset: true, polygonOffsetFactor: -2 }) : k === 'bakery' ? checkerMat() : mat('cobble', { roughness: 0.75, color: 0xc8d0e0, polygonOffset: true, polygonOffsetFactor: -2 });
+    flat(w, d, cx, cz, fm, Z.floor === 'planks' ? 2.4 : 2);
+    const ceil = mesh(scaleUV(new THREE.PlaneGeometry(w, d), w / 2.4, d / 2.4), mat('planks', { color: 0x6a4a34, roughness: 0.9, side: THREE.DoubleSide }), { cast: false });
+    ceil.rotation.x = Math.PI / 2; ceil.position.set(cx, Z.ceil, cz);
+    scene.add(ceil);
+    addCollider(cx, Z.ceil, cz, w, 0.4, d, { ceiling: true });
+    // rafters
+    for (let i = 1; i < 6; i++) addBox(w, 0.3, 0.3, cx, Z.ceil - 0.3, z0 + (i / 6) * d, darkWood, { collide: false, tile: 1.5 });
+    // gable roof with snow, ridge along x
+    const pitch = 0.42, half = d / 2 + 0.8, slabW = half / Math.cos(pitch), rise = Math.tan(pitch) * half;
+    for (const s of [-1, 1]) {
+      const slab = mesh(scaleUV(new THREE.BoxGeometry(w + 1.6, 0.35, slabW), (w + 1.6) / 6, slabW / 6), mat('roof', { roughness: 0.85, color: Z.roof || 0xffffff }));
+      slab.position.set(cx, Z.ceil + 0.4 + rise / 2, cz + s * half / 2);
+      slab.rotation.x = s * pitch;
+      scene.add(slab);
+    }
+    void roofM;
+    const tri = new THREE.Shape([new THREE.Vector2(-d / 2, 0), new THREE.Vector2(d / 2, 0), new THREE.Vector2(0, Math.tan(pitch) * d / 2)]);
+    const triGeo = scaleUV(new THREE.ShapeGeometry(tri), 0.4);
+    for (const s of [-1, 1]) {
+      const tm = mesh(triGeo, zoneWall(k));
+      tm.position.set(cx + s * (w / 2 + 0.6), Z.ceil + 0.2, cz);
+      tm.rotation.y = s * Math.PI / 2;
+      scene.add(tm);
+    }
+    // chimney + smoke
+    const chx = cx + w * 0.25, chz = cz - d * 0.15;
+    addBox(1.4, rise + 2.2, 1.4, chx, Z.ceil, chz, mat('brick'), { collide: false, tile: 1.5 });
+    W.emitters.push({ type: 'smoke', pos: new THREE.Vector3(chx, Z.ceil + rise + 2.6, chz) });
+    // eave lights and icicles
+    for (const s of [-1, 1]) {
+      for (let i = 0; i <= 30; i++) {
+        const lx = x0 - 0.8 + (i / 30) * (w + 1.6);
+        bulbs.push({ x: lx, y: Z.ceil + 0.15 - Math.abs(Math.sin(i * 0.9)) * 0.12, z: cz + s * (half + 0.1) });
+        if (i % 2 === 0) icicles.push({ x: lx + 0.3, y: Z.ceil + 0.05, z: cz + s * (half - 0.05), s: 0.5 + rnd() * 0.9 });
+      }
+    }
+    INTERIORS[k]?.(Z);
+  }
+
+  // ---------------------------------------------------------------- the great tree (Town Square)
   const PLINTH_R = 3.4;
   const plinth = mesh(scaleUV(new THREE.CylinderGeometry(PLINTH_R, PLINTH_R + 0.15, 0.4, 40), 6, 0.5), stone);
   plinth.position.y = 0.2;
@@ -157,7 +557,6 @@ export function buildWorld(scene, quality = 2) {
   scene.add(tree);
   addCyl(0, 0, 1.1, 14, 0.4);
   W.treeStar = tree.userData.star;
-  // lights spiralling round the tree
   {
     const ra = tree.userData.radiusAt, y0 = 2.6, y1 = tree.userData.top * 0.93;
     for (let i = 0; i < 260; i++) {
@@ -166,7 +565,7 @@ export function buildWorld(scene, quality = 2) {
       bulbs.push({ x: Math.cos(a) * r, y: y + 0.4, z: Math.sin(a) * r });
     }
   }
-  const treeLight = new THREE.PointLight(0xffb060, 60, 32, 1.6);
+  const treeLight = new THREE.PointLight(0xffb060, 60, 30, 1.6);
   treeLight.position.set(0, 7.5, 0);
   scene.add(treeLight);
   W.treeLight = treeLight;
@@ -179,107 +578,8 @@ export function buildWorld(scene, quality = 2) {
     scene.add(p);
   }
 
-  // ---------------------------------------------------------------- houses
-  const houses = [
-    { x: -24, z: -24, wall: 'brick', face: 'z+' },
-    { x: 24, z: -24, wall: 'ginger', face: 'z+' },
-    { x: -24, z: 24, wall: 'planks', face: 'z-' },
-    { x: 24, z: 24, wall: 'brick', face: 'z-' },
-  ];
-  for (const h of houses) buildHouse(h);
-
-  function buildHouse({ x, z, wall, face }) {
-    const w = 9, d = 7, hh = 4;
-    const g = new THREE.Group();
-    g.position.set(x, 0, z);
-    if (face === 'z-') g.rotation.y = Math.PI;
-    scene.add(g);
-    const wm = mat(wall, { roughness: 0.9 });
-    addBox(w, hh, d, 0, 0, 0, wm, { tile: wall === 'ginger' ? 3 : 2.4, collide: false, parent: g });
-    addCollider(x, 0, z, w, 7.5, d);
-    // gable roof made of two slabs
-    const roofM = mat('roof', { roughness: 0.85 });
-    const pitch = 0.6, half = d / 2 + 0.5, slabW = half / Math.cos(pitch);
-    for (const s of [-1, 1]) {
-      const slab = mesh(tiledBox(w + 1, 0.25, slabW, 3), roofM);
-      slab.position.set(0, hh + Math.tan(pitch) * half / 2 + 0.05, s * half / 2);
-      slab.rotation.x = s * pitch;
-      g.add(slab);
-    }
-    // gable triangles
-    const tri = new THREE.Shape([new THREE.Vector2(-d / 2, 0), new THREE.Vector2(d / 2, 0), new THREE.Vector2(0, Math.tan(pitch) * d / 2)]);
-    const triGeo = scaleUV(new THREE.ShapeGeometry(tri), 0.4);
-    for (const s of [-1, 1]) {
-      const t = mesh(triGeo, wm);
-      t.position.set(s * w / 2, hh, 0);
-      t.rotation.y = s * Math.PI / 2;
-      g.add(t);
-    }
-    // chimney
-    addBox(0.9, 2.2, 0.9, w * 0.28, hh + 0.8, -d * 0.2, mat('brick'), { collide: false, parent: g, tile: 1.5 });
-    const cw = new THREE.Vector3(w * 0.28, hh + 3.2, -d * 0.2).applyMatrix4(g.matrixWorld.compose(g.position, g.quaternion, g.scale));
-    W.emitters.push({ type: 'smoke', pos: cw });
-    // door + windows on the front
-    const front = d / 2 + 0.03;
-    const door = mesh(new THREE.PlaneGeometry(1.4, 2.4), mat('planks', { color: 0x9a5a3a }));
-    door.position.set(0, 1.2, front);
-    g.add(door);
-    const wreath = mesh(new THREE.TorusGeometry(0.3, 0.1, 8, 16), mat('pine'));
-    wreath.position.set(0, 1.9, front + 0.05);
-    g.add(wreath);
-    const bow = mesh(new THREE.SphereGeometry(0.08, 8, 6), mat(null, { color: 0xc0182a }));
-    bow.position.set(0, 1.62, front + 0.1);
-    g.add(bow);
-    const winM = new THREE.MeshStandardMaterial({ map: TX.window, emissiveMap: TX.window, emissive: 0xffffff, emissiveIntensity: 1.4, roughness: 0.4 });
-    for (const wx of [-2.8, 2.8]) {
-      const wi = new THREE.Mesh(new THREE.PlaneGeometry(1.4, 1.4), winM);
-      wi.position.set(wx, 2, front);
-      g.add(wi);
-      const sill = mesh(new THREE.BoxGeometry(1.7, 0.18, 0.3), snowMat);
-      sill.position.set(wx, 1.25, front);
-      g.add(sill);
-    }
-    for (const s of [-1, 1]) {
-      const wi = new THREE.Mesh(new THREE.PlaneGeometry(1.4, 1.4), winM);
-      wi.position.set(s * (w / 2 + 0.03), 2, 0);
-      wi.rotation.y = s * Math.PI / 2;
-      g.add(wi);
-    }
-    if (wall === 'ginger') {
-      // icing trim and gumdrops for the gingerbread house
-      const icing = mat(null, { color: 0xffffff, roughness: 0.4 });
-      for (let i = 0; i < 12; i++) {
-        const gd = mesh(new THREE.SphereGeometry(0.16, 10, 8, 0, Math.PI * 2, 0, Math.PI / 2), mat(null, { color: [0xe0182c, 0x1db04a, 0xffc020, 0x3070ff][i % 4], roughness: 0.3 }));
-        gd.position.set(-w / 2 + 0.4 + i * ((w - 0.8) / 11), hh + 0.02, front - 0.1);
-        g.add(gd);
-      }
-      const band = mesh(new THREE.BoxGeometry(w + 0.1, 0.14, d + 0.1), icing);
-      band.position.y = hh - 0.07;
-      g.add(band);
-      for (const s of [-1, 1]) {
-        const cane = mesh(new THREE.CylinderGeometry(0.12, 0.12, 2.6, 10), candy);
-        cane.position.set(s * 1.0, 1.3, front + 0.12);
-        g.add(cane);
-      }
-    }
-    // string lights along the front and back eaves, icicles below
-    g.updateMatrixWorld(true);
-    const v = new THREE.Vector3();
-    for (const s of [-1, 1]) {
-      for (let i = 0; i <= 18; i++) {
-        const lx = -w / 2 - 0.3 + (i / 18) * (w + 0.6);
-        v.set(lx, hh - 0.05 - Math.abs(Math.sin(i * 0.9)) * 0.12, s * (half + 0.05)).applyMatrix4(g.matrixWorld);
-        bulbs.push({ x: v.x, y: v.y, z: v.z });
-        if (i % 2 === 0) {
-          v.set(lx + 0.25, hh - 0.15, s * (half - 0.1)).applyMatrix4(g.matrixWorld);
-          icicles.push({ x: v.x, y: v.y, z: v.z, s: 0.5 + rnd() * 0.8 });
-        }
-      }
-    }
-  }
-
   // ---------------------------------------------------------------- frozen pond (slippery!)
-  const pond = { x: -16, z: 8, r: 6.5 };
+  const pond = { x: -24, z: -1, r: 6.2 };
   W.pond = pond;
   const ice = mesh(scaleUV(new THREE.CircleGeometry(pond.r, 48), 2.5), mat('ice', { roughness: 0.08, metalness: 0.15, polygonOffset: true, polygonOffsetFactor: -2 }), { cast: false });
   ice.rotation.x = -Math.PI / 2; ice.position.set(pond.x, 0.015, pond.z);
@@ -287,7 +587,7 @@ export function buildWorld(scene, quality = 2) {
   const rim = mesh(new THREE.TorusGeometry(pond.r + 0.1, 0.35, 8, 48), snowMat);
   rim.rotation.x = -Math.PI / 2; rim.scale.z = 0.5; rim.position.set(pond.x, 0.02, pond.z);
   scene.add(rim);
-  for (let i = 0; i < 7; i++) {
+  for (let i = 0; i < 8; i++) {
     const a = rnd() * Math.PI * 2, rr = pond.r + 0.6 + rnd() * 0.6;
     const rock = mesh(new THREE.DodecahedronGeometry(0.35 + rnd() * 0.35, 0), mat('stone', { flatShading: true }));
     rock.position.set(pond.x + Math.cos(a) * rr, 0.1, pond.z + Math.sin(a) * rr);
@@ -295,54 +595,60 @@ export function buildWorld(scene, quality = 2) {
     scene.add(rock);
   }
 
-  // ---------------------------------------------------------------- cover: forts, crates, presents, stalls, sleigh
-  const forts = [[0, -16, 7, 0], [-27, -4, 6, 1], [27, 0, 6, 1], [-4, 21, 6, 0], [9, 27, 5, 0], [-11, -27, 5, 0]];
-  for (const [x, z, len, vert] of forts) {
+  // ---------------------------------------------------------------- outdoor cover and decoration
+  const fort = (x, z, len, vert) => {
     const [w, d] = vert ? [1.0, len] : [len, 1.0];
     addBox(w, 0.95, d, x, 0, z, snowMat, { tile: 2 });
-    // a heap of snowballs behind each fort
     for (let i = 0; i < 5; i++) {
       const b = mesh(new THREE.SphereGeometry(0.16, 10, 8), snowMat);
       const o = (i - 2) * 0.3;
       b.position.set(x + (vert ? 0.75 : o), 0.16 + (i === 2 ? 0.2 : 0), z + (vert ? o : 0.75));
       scene.add(b);
     }
-  }
+  };
   const crateM = mat('crate', { roughness: 0.85 });
-  const crates = [[6, 9], [7.3, 10.3], [-7, -6], [20, -12], [-19, -16], [9, -24], [-9, 29], [30, -8], [-31, 18], [29, 30.5], [-30, -30.5]];
-  for (const [x, z] of crates) {
-    const c = mesh(new THREE.BoxGeometry(1.2, 1.2, 1.2), crateM);
-    const ry = (rnd() - 0.5) * 0.3;
-    c.position.set(x, 0.6, z); c.rotation.y = ry;
+  const crate = (x, z, s = 1.2) => {
+    const c = mesh(new THREE.BoxGeometry(s, s, s), crateM);
+    c.position.set(x, s / 2, z); c.rotation.y = (rnd() - 0.5) * 0.3;
     scene.add(c);
-    addCollider(x, 0, z, 1.25, 1.2, 1.25);
-  }
-  const stacks = [[-5, 12], [4, -11], [23, 7], [-21, -8], [13, 20], [-14, 22], [0, 31], [31, -24]];
-  stacks.forEach(([x, z], i) => {
+    addCollider(x, 0, z, s + 0.05, s, s + 0.05);
+  };
+  const stack = (x, z, i) => {
     const s1 = 1.0 + rnd() * 0.2;
-    const p1 = makePresent(s1, 0.8, s1, i);
-    p1.position.set(x, 0, z); p1.rotation.y = rnd();
-    scene.add(p1);
+    const p1 = makePresent(s1, 0.8, s1, i); p1.position.set(x, 0, z); p1.rotation.y = rnd(); scene.add(p1);
     addCollider(x, 0, z, s1 * 1.1, 0.8, s1 * 1.1);
     const s2 = 0.55 + rnd() * 0.15;
-    const p2 = makePresent(s2, s2, s2, i + 2);
-    p2.position.set(x + (rnd() - 0.5) * 0.3, 0.8, z + (rnd() - 0.5) * 0.3); p2.rotation.y = rnd() * 3;
-    scene.add(p2);
+    const p2 = makePresent(s2, s2, s2, i + 2); p2.position.set(x + (rnd() - 0.5) * 0.3, 0.8, z + (rnd() - 0.5) * 0.3); p2.rotation.y = rnd() * 3; scene.add(p2);
     addCollider(x, 0.8, z, s2, s2, s2);
-    const s3 = 0.5;
-    const p3 = makePresent(s3, s3 * 0.8, s3, i + 4);
-    p3.position.set(x + s1 * 0.8, 0, z + 0.3); p3.rotation.y = rnd() * 3;
-    scene.add(p3);
-    addCollider(x + s1 * 0.8, 0, z + 0.3, s3, s3 * 0.8, s3);
-  });
+  };
+  // square
+  stack(-6.5, 5.5, 0); stack(6, -5.5, 3);
+  // workshop yard: sleigh, crates, workbench stalls, a snow fort
+  buildSleigh(6, -25, 0.5);
+  crate(-6, -21.5); crate(-7.3, -20.4); crate(-6.4, -20.8, 0.8);
+  buildStall(-6, -29.5, 0, 0);
+  fort(5, -31, 4, false); fort(-3, -17.5, 4, false);
+  // pond: trees and a bench
+  // depot: stables, hay, a sleigh
+  buildStables(18, 9.5);
+  buildSleigh(27.5, -4, -0.3);
+  for (const [hx, hz] of [[30, 4], [31.2, 4.3], [17, -4], [22, -7]]) {
+    const h = mesh(new THREE.CylinderGeometry(0.6, 0.6, 1.1, 14), hay);
+    h.rotation.z = Math.PI / 2; h.rotation.y = rnd(); h.position.set(hx, 0.6, hz); scene.add(h);
+    addCyl(hx, hz, 0.65, 1.2);
+  }
+  fort(25, 5, 4, false);
+  // market street: stalls both sides
+  buildStall(-8, 20, Math.PI / 2, 1);
+  buildStall(-8, 29.5, Math.PI / 2, 2);
+  buildStall(8, 20, -Math.PI / 2, 3);
+  buildStall(8, 29.5, -Math.PI / 2, 4);
+  crate(-3, 31); stack(3.5, 17, 5);
 
-  buildStall(13, -8, 0, 0);
-  buildStall(-10, -13, Math.PI / 2, 1);
   function buildStall(x, z, rot, variant) {
     const g = new THREE.Group();
     g.position.set(x, 0, z); g.rotation.y = rot;
     scene.add(g);
-    const wood = mat('planks', { roughness: 0.85 });
     addBox(3.4, 1.1, 1.2, 0, 0, 0, wood, { parent: g, collide: false, tile: 1.6 });
     const vertical = Math.abs(Math.sin(rot)) > 0.5;
     addCollider(x, 0, z, vertical ? 1.2 : 3.4, 1.1, vertical ? 3.4 : 1.2);
@@ -375,7 +681,6 @@ export function buildWorld(scene, quality = 2) {
     }
   }
 
-  buildSleigh(19, 14, -0.5);
   function buildSleigh(x, z, rot) {
     const g = new THREE.Group();
     g.position.set(x, 0, z); g.rotation.y = rot;
@@ -411,9 +716,25 @@ export function buildWorld(scene, quality = 2) {
     addCollider(x, 0, z, Math.abs(c) * 4.4 + Math.abs(s) * 2, 1.15, Math.abs(s) * 4.4 + Math.abs(c) * 2);
   }
 
+  // three open-fronted stalls for the reindeer, roofed, against the south wall
+  function buildStables(x, z) {
+    const board = mat('planks', { color: 0x9a7050, roughness: 0.85 });
+    const W3 = 9, D = 3.2;
+    addBox(W3, 2.4, 0.2, x, 0, z + D / 2 - 0.1, board, { tile: 1.6 });
+    for (let i = 0; i <= 3; i++) addBox(0.2, 2.0, D, x - W3 / 2 + i * (W3 / 3), 0, z, board, { tile: 1.6 });
+    const roof = mesh(new THREE.BoxGeometry(W3 + 0.8, 0.15, D + 1.2), mat('roof', { color: 0x5a3a2a }));
+    roof.position.set(x, 2.7, z - 0.2); roof.rotation.x = -0.18; scene.add(roof);
+    for (let i = 0; i < 3; i++) {
+      const hb = mesh(new THREE.BoxGeometry(1.4, 0.6, 0.8), hay); hb.position.set(x - W3 / 3 + i * (W3 / 3), 0.3, z + 0.6); scene.add(hb);
+      const plate = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 0.4), new THREE.MeshBasicMaterial({ map: signTexture(['DASHER', 'PRANCER', 'COMET'][i], '', { w: 256, h: 96 }), toneMapped: false }));
+      plate.position.set(x - W3 / 3 + i * (W3 / 3), 2.2, z - D / 2 + 0.05); plate.rotation.y = Math.PI; scene.add(plate);
+      plate.rotation.y = 0;
+    }
+    for (let i = 0; i <= 24; i++) bulbs.push({ x: x - W3 / 2 - 0.4 + (i / 24) * (W3 + 0.8), y: 2.45 - Math.abs(Math.sin(i * 0.8)) * 0.1, z: z - D / 2 - 0.75 });
+  }
+
   // ---------------------------------------------------------------- lamp posts
-  const lampSpots = [[9, 9], [-9, 9], [9, -9], [-9, -9], [0, -27], [0, 26], [-27, 9], [27, -9], [-15, 30], [16, -30]];
-  const lampLights = quality >= 2 ? 6 : quality >= 1 ? 4 : 2;
+  const lampSpots = [[8.5, 8.5], [-8.5, -7], [8.5, -8.5], [-8.5, 8.5], [-4.5, -26], [4.5, 25], [-17, 3], [26, -8.5], [-4.5, 18], [20, 4]];
   lampSpots.forEach(([x, z], i) => {
     const post = mesh(new THREE.CylinderGeometry(0.09, 0.13, 3.6, 10), candy);
     post.position.set(x, 1.8, z);
@@ -424,13 +745,8 @@ export function buildWorld(scene, quality = 2) {
     lamp.position.set(x, 3.95, z); scene.add(lamp);
     addCyl(x, z, 0.16, 4);
     W.lamps.push(new THREE.Vector3(x, 3.95, z));
-    if (i < lampLights) {
-      const L = new THREE.PointLight(0xffc27a, 36, 17, 1.7);
-      L.position.set(x, 3.7, z);
-      scene.add(L);
-    }
+    if (i < lightBudget) pointLight(x, 3.7, z, 0xffc27a, 36, 17);
   });
-  // soft glow halos around every lamp
   const haloMat = new THREE.SpriteMaterial({ map: TX.glow, color: 0xffc070, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0.55 });
   for (const p of W.lamps) {
     const s = new THREE.Sprite(haloMat);
@@ -438,8 +754,8 @@ export function buildWorld(scene, quality = 2) {
     scene.add(s);
   }
 
-  // inner corner trees
-  for (const [x, z, h] of [[-31, 4, 6], [31, 12, 6.5], [-12, 31, 5], [12, -31.5, 5.5], [31, -31, 5], [-31, 31, 5.5], [5, 31, 4.5], [-31, -15, 5]]) {
+  // trees dotted round the outdoor zones
+  for (const [x, z, h] of [[-33, -9.5, 5.5], [-14.5, -7, 5], [-34, 9, 6], [-9.5, 33.5, 4.5], [9, -34.5, 5], [-9, -34.5, 4.5], [33, -9, 5], [28, 9, 5.5]]) {
     const t = makePineTree(h, { ornaments: false });
     t.position.set(x, 0, z);
     scene.add(t);
@@ -478,13 +794,27 @@ export function buildWorld(scene, quality = 2) {
     scene.add(icMesh);
   }
 
+  // power: the factory lights come up and the generator tubes glow
+  W.power = false;
+  W.setPower = (on) => {
+    W.power = on;
+    for (const p of W.powerMats) p.m.emissiveIntensity = on ? p.on : p.off;
+  };
+  W.setPower(false);
+
   W.update = (dt, time) => {
-    barrierMat.map.offset.y = (time * 0.15) % 1;
-    barrierMat.map.offset.x = Math.sin(time * 0.7) * 0.05;
-    barrierMat.opacity = 0.7 + Math.sin(time * 3) * 0.15;
     treeLight.intensity = 45 + Math.sin(time * 2.3) * 6 + Math.sin(time * 7.1) * 3;
     if (W.treeStar) { W.treeStar.rotation.y = time * 0.6; W.treeStar.userData.glow.material.opacity = 0.75 + Math.sin(time * 3) * 0.2; }
-    // twinkle: chase pattern + random sparkles
+    for (const l of W.lights) {
+      let k = 1;
+      if (l.power && !W.power) k = 0.18 + (Math.sin(time * 23 + l.seed) > 0.93 ? 0.5 : 0);
+      if (l.flicker) k *= 1 - l.flicker * (0.5 + 0.5 * Math.sin(time * 11 + l.seed) * Math.sin(time * 7.3 + l.seed * 2));
+      l.L.intensity = l.base * k;
+    }
+    for (let i = 0; i < W.fires.length; i++) {
+      const f = W.fires[i];
+      if (f.isMesh && f.geometry.type === 'ConeGeometry') f.scale.set(1, 0.8 + Math.sin(time * 13 + i * 2) * 0.25, 1);
+    }
     const B = W.bulbs;
     B.timer -= dt;
     if (B.timer <= 0) {
@@ -513,7 +843,6 @@ export function makePineTree(h = 6, { ornaments = false } = {}) {
   const layers = 5;
   const L = [];
   for (let i = 0; i < layers; i++) { const t = i / layers; L.push({ r: h * 0.36 * (1 - t * 0.75), lh: h * 0.32, base: h * 0.18 + t * h * 0.62 }); }
-  // outer radius of the foliage at local height y
   const radiusAt = (y) => { let r = 0; for (const l of L) if (y >= l.base && y <= l.base + l.lh) r = Math.max(r, l.r * (1 - (y - l.base) / l.lh)); return r; };
   g.userData.radiusAt = radiusAt;
   g.userData.top = L[layers - 1].base + L[layers - 1].lh;
@@ -547,7 +876,6 @@ export function makePineTree(h = 6, { ornaments = false } = {}) {
     }
     inst.castShadow = true;
     g.add(inst);
-    // star on top
     const shape = new THREE.Shape();
     for (let i = 0; i < 10; i++) {
       const a = (i / 10) * Math.PI * 2 + Math.PI / 2, rr = i % 2 ? h * 0.035 : h * 0.085;
@@ -574,20 +902,11 @@ function buildForest(scene, W, rnd) {
   while (spots.length < 230 && tries++ < 5000) {
     const x = (rnd() * 2 - 1) * 95, z = (rnd() * 2 - 1) * 95;
     const m = Math.max(Math.abs(x), Math.abs(z));
-    if (m < A + 3.5) continue;
-    // keep corridors in front of every gate open
-    let blocked = false;
-    for (const gt of W.gates) {
-      const along = gt.horiz ? Math.abs(x - gt.pos.x) : Math.abs(z - gt.pos.z);
-      const outward = gt.horiz ? Math.sign(gt.pos.z) * z : Math.sign(gt.pos.x) * x;
-      if (along < 5.5 && outward > A - 2 && outward < A + 20) { blocked = true; break; }
-    }
-    if (blocked) continue;
+    if (m < A + 4.5) continue;
     if (spots.some((s) => (s.x - x) ** 2 + (s.z - z) ** 2 < 9)) continue;
     spots.push({ x, z, h: 6 + rnd() * 7, r: rnd() * 6 });
   }
-  const H = 1;
-  const trunkGeo = new THREE.CylinderGeometry(0.04 * H, 0.06 * H, 0.25 * H, 6); trunkGeo.translate(0, 0.12, 0);
+  const trunkGeo = new THREE.CylinderGeometry(0.04, 0.06, 0.25, 6); trunkGeo.translate(0, 0.12, 0);
   const layerGeos = [], capGeos = [];
   for (let i = 0; i < 4; i++) {
     const t = i / 4, r = 0.36 * (1 - t * 0.75), lh = 0.34;
@@ -605,6 +924,5 @@ function buildForest(scene, W, rnd) {
   const pine = mat('pine', { roughness: 0.95 }), snow = mat('snow', { roughness: 0.95 });
   layerGeos.forEach((g) => mk(g, pine));
   capGeos.forEach((g) => mk(g, snow));
-  // trees close to the arena block enemy movement too
   for (const sp of spots) if (Math.abs(sp.x) < 52 && Math.abs(sp.z) < 52) W.cyls.push({ x: sp.x, z: sp.z, r: 0.5, minY: 0, maxY: sp.h });
 }
