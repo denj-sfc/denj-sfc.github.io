@@ -3,7 +3,7 @@
 // Online, the host owns the shared state (doors, power, boards, where the present
 // is) and sends it out twice a second; buying and rolling stay personal.
 import * as THREE from 'three';
-import { ZONES, ZONE_KEYS, DOORS, GROUND, PERK_SPOTS, WALL_BUYS, BOX_SPOTS, POWER_SPOT, FORGE_SPOT, SWEATER_SPOT, BOMBS_SPOT, BOARDS, zoneAt } from './layout.js';
+import { ZONES, ZONE_KEYS, DOORS, GROUND, PERK_SPOTS, WALL_BUYS, BOX_SPOTS, POWER_SPOT, FORGE_SPOT, SWEATER_SPOT, BOMBS_SPOT, BOARDS, WIN_W, WIN_SILL, zoneAt } from './layout.js';
 import { PERKS, PERK_KEYS, PERK_LIMIT } from './perks.js';
 import { WEAPONS, WEAPON_ORDER, worldGun, MAX_WLEVEL, FORGE_COSTS, BOX_WEIGHTS } from './weapons.js';
 import { mat, glowMat, mesh, makePresent, tiledBox, roundedBox, projectUV } from './materials.js';
@@ -384,6 +384,18 @@ export class MapState {
 
   // ------------------------------------------------------------ barricades
   // the window an enemy is standing outside of, if it still has boards
+  // how high something at p is lifted climbing over a window's sill (0 away from windows)
+  sillLift(p) {
+    for (const w of this.world.windows) {
+      if (!w) continue;
+      const rx = p.x - w.c.x, rz = p.z - w.c.z;
+      const s = Math.abs(rx * w.n[0] + rz * w.n[1]);
+      if (s > 1.2 || Math.abs(rx * w.t[0] + rz * w.t[1]) > WIN_W / 2 + 0.4) continue;
+      const k = Math.min(1, (1.2 - s) / 0.5);
+      return WIN_SILL * k * k * (3 - 2 * k);
+    }
+    return 0;
+  }
   windowAt(e) {
     for (const w of this.world.windows) {
       if (w.boards <= 0) continue;

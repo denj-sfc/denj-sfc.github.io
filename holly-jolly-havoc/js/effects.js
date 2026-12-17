@@ -102,6 +102,70 @@ class Particles {
   }
 }
 
+// Canvas textures for wall marks: a torn bullet hole, a splat of packed snow, a starburst of frost.
+function markTexture(kind) {
+  const S = 128, c = document.createElement('canvas'); c.width = c.height = S;
+  const g = c.getContext('2d'), C = S / 2;
+  let seed = kind.length * 977;
+  const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  if (kind === 'hole') {
+    // chipped halo: lighter dust where the surface flaked away
+    for (let i = 0; i < 34; i++) {
+      const a = rnd() * Math.PI * 2, r = 14 + rnd() * 30, w = 3 + rnd() * 8;
+      g.fillStyle = `rgba(${215 + rnd() * 40},${205 + rnd() * 40},${190 + rnd() * 40},${0.35 + rnd() * 0.35})`;
+      g.beginPath(); g.arc(C + Math.cos(a) * r * 0.6, C + Math.sin(a) * r * 0.6, w, 0, Math.PI * 2); g.fill();
+    }
+    // soot ring
+    let gr = g.createRadialGradient(C, C, 6, C, C, 40);
+    gr.addColorStop(0, 'rgba(20,16,12,0.85)'); gr.addColorStop(0.45, 'rgba(30,24,18,0.45)'); gr.addColorStop(1, 'rgba(30,24,18,0)');
+    g.fillStyle = gr; g.beginPath(); g.arc(C, C, 40, 0, Math.PI * 2); g.fill();
+    // hairline cracks
+    g.strokeStyle = 'rgba(15,12,10,0.7)'; g.lineCap = 'round';
+    for (let i = 0; i < 7; i++) {
+      let a = rnd() * Math.PI * 2, x = C, y = C, len = 14 + rnd() * 34;
+      g.lineWidth = 1.6; g.beginPath(); g.moveTo(x, y);
+      for (let d = 0; d < len; d += 5) { a += (rnd() - 0.5) * 0.7; x += Math.cos(a) * 5; y += Math.sin(a) * 5; g.lineTo(x, y); g.lineWidth = Math.max(0.5, 1.6 - d / len); }
+      g.stroke();
+    }
+    // the torn hole: jagged rim, dark core
+    g.beginPath();
+    for (let i = 0; i <= 20; i++) { const a = (i / 20) * Math.PI * 2, r = 9 + rnd() * 5; i ? g.lineTo(C + Math.cos(a) * r, C + Math.sin(a) * r) : g.moveTo(C + Math.cos(a) * r, C + Math.sin(a) * r); }
+    g.fillStyle = 'rgba(40,32,26,1)'; g.fill();
+    gr = g.createRadialGradient(C - 1, C - 1, 0, C, C, 10);
+    gr.addColorStop(0, 'rgba(0,0,0,1)'); gr.addColorStop(1, 'rgba(10,8,6,0.95)');
+    g.fillStyle = gr; g.beginPath(); g.arc(C, C, 7, 0, Math.PI * 2); g.fill();
+  } else if (kind === 'snow') {
+    for (let i = 0; i < 40; i++) {
+      const a = rnd() * Math.PI * 2, r = rnd() ** 1.6 * 52, w = (1 - r / 60) * 14 + 2;
+      g.fillStyle = `rgba(255,255,255,${0.55 + rnd() * 0.4})`;
+      g.beginPath(); g.arc(C + Math.cos(a) * r, C + Math.sin(a) * r, w, 0, Math.PI * 2); g.fill();
+    }
+    const gr = g.createRadialGradient(C, C, 0, C, C, 22);
+    gr.addColorStop(0, 'rgba(225,235,250,1)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = gr; g.beginPath(); g.arc(C, C, 22, 0, Math.PI * 2); g.fill();
+  } else {
+    // frost: radial ice needles with small branches
+    g.lineCap = 'round';
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2 + rnd() * 0.3, len = 30 + rnd() * 28;
+      const ex = C + Math.cos(a) * len, ey = C + Math.sin(a) * len;
+      g.strokeStyle = 'rgba(230,245,255,0.95)'; g.lineWidth = 3;
+      g.beginPath(); g.moveTo(C, C); g.lineTo(ex, ey); g.stroke();
+      for (let k = 0.35; k < 0.9; k += 0.2) {
+        const bx = C + Math.cos(a) * len * k, by = C + Math.sin(a) * len * k, bl = len * (1 - k) * 0.45;
+        g.lineWidth = 1.5;
+        for (const s of [-1, 1]) { g.beginPath(); g.moveTo(bx, by); g.lineTo(bx + Math.cos(a + s * 0.7) * bl, by + Math.sin(a + s * 0.7) * bl); g.stroke(); }
+      }
+    }
+    const gr = g.createRadialGradient(C, C, 0, C, C, 30);
+    gr.addColorStop(0, 'rgba(240,250,255,0.95)'); gr.addColorStop(1, 'rgba(200,230,255,0)');
+    g.fillStyle = gr; g.beginPath(); g.arc(C, C, 30, 0, Math.PI * 2); g.fill();
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
+  return t;
+}
+
 export class Effects {
   constructor(game) {
     this.game = game;
@@ -127,6 +191,22 @@ export class Effects {
       splat: new THREE.MeshBasicMaterial({ map: TX.splat, transparent: true, depthWrite: false, color: 0xf4f8ff, polygonOffset: true, polygonOffsetFactor: -4 }),
       scorch: new THREE.MeshStandardMaterial({ map: TX.scorch, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, roughness: 1 }),
     };
+    // bullet marks on walls: one instanced pool per kind, reused oldest-first
+    this.marks = {};
+    const mg = new THREE.PlaneGeometry(1, 1);
+    for (const [kind, n, tex, opts] of [
+      ['hole', 200, markTexture('hole'), { roughness: 0.95 }],
+      ['snow', 80, markTexture('snow'), { roughness: 0.6, color: 0xf6f9ff }],
+      ['frost', 80, markTexture('frost'), { roughness: 0.25, metalness: 0.1, emissive: 0x2a4a66, emissiveIntensity: 0.4 }],
+    ]) {
+      const m = new THREE.InstancedMesh(mg, new THREE.MeshStandardMaterial({ map: tex, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4, ...opts }), n);
+      m.count = 0; m.frustumCulled = false; m.renderOrder = 1;
+      m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      scene.add(m);
+      this.marks[kind] = { m, n, next: 0 };
+    }
+    this._mq = new THREE.Quaternion(); this._mq2 = new THREE.Quaternion(); this._mm = new THREE.Matrix4();
+    this._mv = new THREE.Vector3(); this._ms = new THREE.Vector3(); this._mz = new THREE.Vector3(0, 0, 1);
     // rings (shockwaves + telegraphs)
     this.rings = [];
     const rg = new THREE.PlaneGeometry(2, 2); rg.rotateX(-Math.PI / 2);
@@ -214,6 +294,26 @@ export class Effects {
     t.m.material.opacity = 1;
     t.m.visible = true;
     t.life = life; t.max = life;
+  }
+
+  // ------------------------------------------------------------ wall marks
+  // pos: the hit point, normal: the surface normal {x,y,z}, kind: hole | snow | frost
+  bulletMark(pos, normal, kind = 'hole') {
+    const pool = this.marks[kind] || this.marks.hole;
+    const nv = this._mv.set(normal.x, normal.y, normal.z);
+    if (nv.lengthSq() < 0.5) return;
+    nv.normalize();
+    this._mq.setFromUnitVectors(this._mz, nv);
+    this._mq2.setFromAxisAngle(this._mz, Math.random() * Math.PI * 2);
+    this._mq.multiply(this._mq2);
+    const s = (kind === 'hole' ? 0.2 : kind === 'snow' ? 0.34 : 0.3) * (0.8 + Math.random() * 0.45);
+    // a little proud of the surface, and a hair more for each newer mark so overlaps don't fight
+    const off = 0.008 + pool.next * 0.00002;
+    this._mm.compose(this._ms.set(pos.x + nv.x * off, pos.y + nv.y * off, pos.z + nv.z * off), this._mq, this._mv.set(s, s, s));
+    pool.m.setMatrixAt(pool.next, this._mm);
+    pool.next = (pool.next + 1) % pool.n;
+    pool.m.count = Math.min(pool.n, Math.max(pool.m.count, pool.next === 0 ? pool.n : pool.next));
+    pool.m.instanceMatrix.needsUpdate = true;
   }
 
   // ------------------------------------------------------------ ground decals
@@ -335,6 +435,7 @@ export class Effects {
     this.gibs = [];
     for (const d of this.decals) this.scene.remove(d.m);
     this.decals = [];
+    for (const k in this.marks) { this.marks[k].m.count = 0; this.marks[k].next = 0; }
     for (const r of this.rings) { this.scene.remove(r.m); r.m.material.dispose(); }
     this.rings = [];
     this.soft.p.length = 0; this.glow.p.length = 0;
@@ -351,9 +452,9 @@ export class Snowfall {
     g.setAttribute('position', new THREE.BufferAttribute(p, 3));
     g.setAttribute('rnd', new THREE.BufferAttribute(r, 1));
     this.mat = new THREE.ShaderMaterial({
-      uniforms: { time: { value: 0 }, cam: { value: new THREE.Vector3() }, box: { value: box }, map: { value: TX.flake }, scale: { value: 500 }, wind: { value: new THREE.Vector2(0.8, 0.3) }, roofs: { value: [0, 1, 2, 3].map(() => new THREE.Vector4(1e5, 1e5, 1e5, 1e5)) } },
+      uniforms: { time: { value: 0 }, cam: { value: new THREE.Vector3() }, box: { value: box }, map: { value: TX.flake }, scale: { value: 500 }, wind: { value: new THREE.Vector2(0.8, 0.3) }, roofs: { value: [0, 1, 2, 3, 4, 5].map(() => new THREE.Vector4(1e5, 1e5, 1e5, 1e5)) } },
       vertexShader: /* glsl */`
-        attribute float rnd; uniform float time; uniform vec3 cam; uniform float box; uniform float scale; uniform vec2 wind; uniform vec4 roofs[4];
+        attribute float rnd; uniform float time; uniform vec3 cam; uniform float box; uniform float scale; uniform vec2 wind; uniform vec4 roofs[6];
         varying float vA;
         void main() {
           vec3 p = position;
@@ -368,7 +469,7 @@ export class Snowfall {
           gl_PointSize = (0.05 + rnd * 0.07) * scale / max(0.1, -mv.z);
           vA = smoothstep(box * 0.5, box * 0.3, length(mv.xyz)) * (0.6 + rnd * 0.4);
           // no snow under a roof
-          for (int i = 0; i < 4; i++) { vec4 r = roofs[i]; if (p.x > r.x && p.x < r.y && p.z > r.z && p.z < r.w) vA = 0.0; }
+          for (int i = 0; i < 6; i++) { vec4 r = roofs[i]; if (p.x > r.x && p.x < r.y && p.z > r.z && p.z < r.w) vA = 0.0; }
           gl_Position = projectionMatrix * mv;
         }`,
       fragmentShader: /* glsl */`
@@ -381,6 +482,6 @@ export class Snowfall {
     scene.add(this.points);
   }
   // indoor areas as [minX, maxX, minZ, maxZ]
-  setRoofs(rects) { rects.slice(0, 4).forEach((r, i) => this.mat.uniforms.roofs.value[i].set(...r)); }
+  setRoofs(rects) { rects.slice(0, 6).forEach((r, i) => this.mat.uniforms.roofs.value[i].set(...r)); }
   update(dt, cam) { this.mat.uniforms.time.value += dt; this.mat.uniforms.cam.value.copy(cam); }
 }

@@ -1,5 +1,6 @@
 // First-person player controller.
 import * as THREE from 'three';
+import { BOUNDS } from './layout.js';
 import { resolveCircle, groundHeight } from './collide.js';
 import { audio } from './audio.js';
 
@@ -150,7 +151,7 @@ export class Player {
     if (this.sprinting) speed *= 1.45;
     if (this.crouching) speed *= 0.5;
     speed *= 1 - ar.ads * 0.45;
-    this.onIce = W.pond && this.pos.y < 0.1 && Math.hypot(this.pos.x - W.pond.x, this.pos.z - W.pond.z) < W.pond.r;
+    this.onIce = this.pos.y < 0.1 && (W.ice || []).some((ic) => ((this.pos.x - ic.x) / ic.rx) ** 2 + ((this.pos.z - ic.z) / ic.rz) ** 2 < 1);
 
     // dash
     this.dashCd -= dt;
@@ -226,9 +227,8 @@ export class Player {
       audio.play('land', { vol: 0.5 + this.landK });
       if (fallV < -11) g.shake(0.15 * this.landK);
     }
-    const lim = 35;
-    this.pos.x = Math.max(-lim, Math.min(lim, this.pos.x));
-    this.pos.z = Math.max(-lim, Math.min(lim, this.pos.z));
+    this.pos.x = Math.max(BOUNDS.minX + 1, Math.min(BOUNDS.maxX - 1, this.pos.x));
+    this.pos.z = Math.max(BOUNDS.minZ + 1, Math.min(BOUNDS.maxZ - 1, this.pos.z));
 
     // head bob + footsteps
     const hs = Math.hypot(this.vel.x, this.vel.z);

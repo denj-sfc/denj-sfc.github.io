@@ -84,11 +84,11 @@ export function pointSolid(world, x, y, z, pad = 0) {
 
 // Ray against the static world. Returns {t, nx, ny, nz} or null. dir must be normalised.
 export function rayWorld(world, ox, oy, oz, dx, dy, dz, maxT) {
-  let best = maxT, nx = 0, ny = 0, nz = 0, found = false;
+  let best = maxT, nx = 0, ny = 0, nz = 0, found = false, box = null;
   // ground plane
   if (dy < 0) {
     const t = -oy / dy;
-    if (t > 0 && t < best) { best = t; nx = 0; ny = 1; nz = 0; found = true; }
+    if (t > 0 && t < best) { best = t; nx = 0; ny = 1; nz = 0; found = true; box = null; }
   }
   const ix = 1 / dx, iy = 1 / dy, iz = 1 / dz;
   for (const b of world.boxes) {
@@ -104,7 +104,7 @@ export function rayWorld(world, ox, oy, oz, dx, dy, dz, maxT) {
     if (a > tmin) { tmin = a; axis = 2; }
     if (c < tmax) tmax = c;
     if (tmax < Math.max(tmin, 0) || tmin < 0 || tmin >= best) continue;
-    best = tmin; found = true;
+    best = tmin; found = true; box = b;
     nx = axis === 0 ? -Math.sign(dx) : 0; ny = axis === 1 ? -Math.sign(dy) : 0; nz = axis === 2 ? -Math.sign(dz) : 0;
   }
   for (const cy of world.cyls) {
@@ -118,10 +118,10 @@ export function rayWorld(world, ox, oy, oz, dx, dy, dz, maxT) {
     if (t < 0 || t >= best) continue;
     const y = oy + dy * t;
     if (y < cy.minY || y > cy.maxY) continue;
-    best = t; found = true;
+    best = t; found = true; box = cy;
     nx = (px + dx * t) / cy.r; ny = 0; nz = (pz + dz * t) / cy.r;
   }
-  return found ? { t: best, nx, ny, nz } : null;
+  return found ? { t: best, nx, ny, nz, box } : null;
 }
 
 // Ray vs sphere: returns entry distance or -1.

@@ -5,8 +5,7 @@ import { mat, glowMat, makePresent } from './materials.js';
 import { resolveCircle, rayWorld, pointSolid, distToSegment2 } from './collide.js';
 import { audio } from './audio.js';
 import { SHAPE } from './effects.js';
-import { ARENA } from './world.js';
-import { zoneAt } from './layout.js';
+import { zoneAt, BOUNDS } from './layout.js';
 import { mergeChildren } from './merge.js';
 
 // ------------------------------------------------------------------ geometry cache
@@ -452,6 +451,11 @@ export class Enemy {
     this.hits = T.hits.map(([y, r, head = 0, z = 0]) => ({ y: y * this.scale, r: r * this.scale, head: !!head, z: z * this.scale }));
   }
 
+  // Where the model stands: on its position, lifted over a window sill while climbing in.
+  place() {
+    this.root.position.copy(this.pos);
+    if (!this.T.boss && this.game.map) this.root.position.y += this.game.map.sillLift(this.pos);
+  }
   get center() { return tmpV.set(this.pos.x, this.pos.y + this.T.height * this.scale * 0.45, this.pos.z); }
 
   hitSphereWorld(h, out) {
@@ -597,7 +601,7 @@ export class Enemy {
       else this.laser.visible = false;
     }
     this.model.rotation.y = this.yaw;
-    this.root.position.copy(this.pos);
+    this.place();
     this.animate(dt, this.frozenT > 0 ? 0 : v);
   }
 
@@ -643,7 +647,7 @@ export class Enemy {
       this.hurt(this.burnDps * dt, { weapon: 'bauble', burn: true, by: this.burnBy, raw: !!this.burnBy });
       if (this.dead) return;
     }
-    if (this.frozenT > 0) { this.frozenT -= dt; this.root.position.copy(this.pos); return; }
+    if (this.frozenT > 0) { this.frozenT -= dt; this.place(); return; }
     if (this.stunT > 0) this.stunT -= dt;
     this.slowT -= dt;
     const slow = this.slowT > 0 ? 0.6 : 1;
@@ -658,7 +662,7 @@ export class Enemy {
     if (!P) {
       // nobody left standing: mill about
       this.vel.multiplyScalar(Math.max(0, 1 - dt * 4));
-      this.root.position.copy(this.pos);
+      this.place();
       this.animate(dt, 0);
       return;
     }
@@ -690,9 +694,8 @@ export class Enemy {
     const hit = resolveCircle(g.world, this.pos, this.radius, Math.min(1.8, T.height * this.scale), 'enemy', 0.3, tmpN, this.ghostT > 0);
     if (this.ghostT > 0) this.ghostT -= dt;
     else if (hit && this.state === 'charge' && tmpN.x * this.chargeDir.x + tmpN.z * this.chargeDir.z < -0.5) this.onChargeBlocked();
-    const lim = 50;
-    this.pos.x = Math.max(-lim, Math.min(lim, this.pos.x));
-    this.pos.z = Math.max(-lim, Math.min(lim, this.pos.z));
+    this.pos.x = Math.max(BOUNDS.minX - 8, Math.min(BOUNDS.maxX + 8, this.pos.x));
+    this.pos.z = Math.max(BOUNDS.minZ - 8, Math.min(BOUNDS.maxZ + 8, this.pos.z));
     // stuck detection
     this.stuckT += dt;
     if (this.stuckT > 2) {
@@ -709,7 +712,7 @@ export class Enemy {
     while (dy < -Math.PI) dy += Math.PI * 2;
     this.yaw += dy * Math.min(1, (this.state === 'charge' ? 4 : 10) * dt);
     this.model.rotation.y = this.yaw;
-    this.root.position.copy(this.pos);
+    this.place();
     this.animate(dt, Math.hypot(this.vel.x, this.vel.z));
   }
 
@@ -1157,7 +1160,7 @@ const AI = {
         for (let i = 0; i < 20; i++) {
           const a = Math.random() * Math.PI * 2, r = 9 + Math.random() * 6;
           const x = P.pos.x + Math.cos(a) * r, z = P.pos.z + Math.sin(a) * r;
-          if (Math.abs(x) > ARENA - 3 || Math.abs(z) > ARENA - 3) continue;
+          if (x < BOUNDS.minX + 3 || x > BOUNDS.maxX - 3 || z < BOUNDS.minZ + 3 || z > BOUNDS.maxZ - 3) continue;
           if (!g.map.isActive(zoneAt(x, z)) || pointSolid(g.world, x, 0.5, z, 1.2)) continue;
           if (g.navBig.distAt(x, z) === Infinity) continue;
           this.pos.set(x, 0, z); break;

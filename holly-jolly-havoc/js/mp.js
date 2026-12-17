@@ -10,6 +10,7 @@ import { Enemy, TYPE_KEYS, enemyFx } from './enemies.js';
 import { WEAPON_ORDER, WEAPONS } from './weapons.js';
 import { RemotePlayer } from './remote.js';
 import { audio } from './audio.js';
+import { rayWorld } from './collide.js';
 
 const TICK = 1 / 15;
 const r2 = (v) => Math.round(v * 100) / 100;
@@ -203,7 +204,13 @@ export class Session {
         else g.fx.tracer(muzzle, b, W.tracer || 0xffffff, 0.03, 0.05);
         g.fx.flash(muzzle, W.flash || 0xffd0a0, 6, 0.05);
         if (ev[8] !== 0) audio.play(W.sound, { pos: r.pos, vol: 0.7, pitch: 0.95 + Math.random() * 0.1 });
-        void a;
+        // leave the same mark on the wall as the shooter sees
+        const d = b.clone().sub(a), L = d.length();
+        if (L > 0.1 && b.y > 0.05) {
+          d.divideScalar(L);
+          const h = rayWorld(g.world, a.x, a.y, a.z, d.x, d.y, d.z, L + 0.3);
+          if (h && Math.abs(h.t - L) < 0.3 && h.box?.hard && !h.box.door) g.fx.bulletMark(b, { x: h.nx, y: h.ny, z: h.nz }, ev[1] === 'flurry' ? 'snow' : ev[1] === 'icicle' ? 'frost' : 'hole');
+        }
         return;
       }
       case 'proj':

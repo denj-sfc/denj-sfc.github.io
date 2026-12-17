@@ -1,15 +1,14 @@
-// Builds Frostmere village: nine zones on a 3×3 grid (see layout.js), walled off from
-// each other, with doors and snowdrifts to buy through, barricaded windows the horde
-// tears open, four indoor buildings and the great tree in the Town Square.
+// Builds Frostmere village: a grid of zones (see layout.js), walled off from each other,
+// with doors and snowdrifts to buy through, barricaded windows the horde climbs in by,
+// indoor buildings and the great tree in the Town Square.
 import * as THREE from 'three';
 import { TX, mulberry32 } from './textures.js';
 import { mat, glowMat, tiledBox, scaleUV, mesh, makePresent, roundedBox, projectUV } from './materials.js';
 import { flameMaterial, updateFlames } from './graphics.js';
-import { ZONES, ZONE_KEYS, DOORS, WINDOWS, LINES, EDGE, DOOR_W, DOOR_H, WIN_W, BOARDS, isVertical, zoneCenter } from './layout.js';
+import { ZONES, ZONE_KEYS, DOORS, WINDOWS, X_LINES, Z_LINES, BOUNDS, remap, DOOR_W, DOOR_H, WIN_W, WIN_SILL, WIN_TOP, BOARDS, isVertical, zoneCenter } from './layout.js';
 
-export const ARENA = EDGE;            // outer wall line
 const OUT_H = 2.8;                    // outdoor wall height
-const WIN_H = 2.3;                    // window opening height
+const WIN_H = WIN_TOP;                // top of a window opening
 
 const BULB_COLORS = [0xff3040, 0x30ff70, 0xffc840, 0x4090ff, 0xfff0d0, 0xff60d0];
 
@@ -51,7 +50,19 @@ export function buildWorld(scene, quality = 2) {
   const icicles = [];    // {x,y,z,s}
   const lightBudget = quality >= 2 ? 3 : quality >= 1 ? 1 : 0; // outdoor lamp lights
 
+  // Much of the village below is placed in the original map's coordinates; while RM is
+  // on, everything added to the scene or registered as a collider is moved into the new,
+  // bigger grid by remap() (layout.js). Each object moves as a whole, by where it stands.
+  let RM = false;
+  const sceneAdd = scene.add.bind(scene);
+  scene.add = (...objs) => {
+    if (RM) for (const o of objs) { const p = remap(o.position.x, o.position.z); o.position.x = p.x; o.position.z = p.z; }
+    return sceneAdd(...objs);
+  };
+  const remapped = (fn) => { const was = RM; RM = true; try { return fn(); } finally { RM = was; } };
+  const raw = (fn) => { const was = RM; RM = false; try { return fn(); } finally { RM = was; } };
   const addCollider = (x, y, z, w, h, d, extra = {}) => {
+    if (RM) ({ x, z } = remap(x, z));
     const b = { minX: x - w / 2, maxX: x + w / 2, minY: y, maxY: y + h, minZ: z - d / 2, maxZ: z + d / 2, ...extra };
     W.boxes.push(b);
     return b;
@@ -70,7 +81,7 @@ export function buildWorld(scene, quality = 2) {
     }
     return m;
   };
-  const addCyl = (x, z, r, h, y = 0) => W.cyls.push({ x, z, r, minY: y, maxY: y + h });
+  const addCyl = (x, z, r, h, y = 0) => { if (RM) ({ x, z } = remap(x, z)); W.cyls.push({ x, z, r, minY: y, maxY: y + h }); };
   W.addBox = addBox; W.addCyl = addCyl;
   // a box spanning [a, b] along a wall line
   const segBox = (vert, at, a, b, y0, y1, T, material, tile, extra) => {
@@ -82,7 +93,7 @@ export function buildWorld(scene, quality = 2) {
 
   // ---------------------------------------------------------------- sky, fog, lights
   scene.background = TX.sky;
-  scene.fog = new THREE.FogExp2(0x1d2f57, 0.0135);
+  scene.fog = new THREE.FogExp2(0x1d2f57, 0.0115);
   const hemi = new THREE.HemisphereLight(0x9ab8ff, 0x3a3550, 0.75);
   scene.add(hemi);
   const moonDir = new THREE.Vector3(-0.45, 0.62, -0.64).normalize();
@@ -97,15 +108,22 @@ export function buildWorld(scene, quality = 2) {
     c.left = -50; c.right = 50; c.top = 50; c.bottom = -50; c.near = 1; c.far = 160;
     moon.shadow.bias = -0.0005; moon.shadow.normalBias = 0.04;
   }
-  scene.add(moon, moon.target);
+  sceneAdd(moon, moon.target);
   W.moonLight = moon;
+  // the shadow map covers 100 m around whoever is looking, not the whole village
+  W.followShadow = (p) => {
+    const x = Math.round(p.x / 2) * 2, z = Math.round(p.z / 2) * 2;
+    if (moon.target.position.x === x && moon.target.position.z === z) return;
+    moon.target.position.set(x, 0, z); moon.position.copy(moonDir).multiplyScalar(70).add(moon.target.position);
+    moon.target.updateMatrixWorld();
+  };
   const moonSprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: TX.moon, fog: false, depthWrite: false, toneMapped: false, color: 0xffffff }));
   moonSprite.position.copy(moonDir).multiplyScalar(380);
   moonSprite.scale.setScalar(70);
   scene.add(moonSprite);
 
   // ---------------------------------------------------------------- ground
-  const ground = mesh(scaleUV(new THREE.PlaneGeometry(320, 320), 80), mat('snow', { roughness: 0.92, color: 0xcfd9ec }), { cast: false });
+  const ground = mesh(scaleUV(new THREE.PlaneGeometry(700, 700), 175), mat('snow', { roughness: 0.92, color: 0xcfd9ec }), { cast: false });
   ground.rotation.x = -Math.PI / 2;
   scene.add(ground);
   W.groundMat = ground.material; W.moonDir = moonDir;
@@ -117,19 +135,27 @@ export function buildWorld(scene, quality = 2) {
     scene.add(m);
     return m;
   };
-  const plaza = mesh(scaleUV(new THREE.CircleGeometry(10.5, 48), 6), cobble, { cast: false });
-  plaza.rotation.x = -Math.PI / 2; plaza.position.y = 0.012;
+  const zc = (k) => zoneCenter(k);
+  const zsize = (k) => { const [x0, x1, z0, z1] = ZONES[k].rect; return [x1 - x0, z1 - z0]; };
+  const plaza = mesh(scaleUV(new THREE.CircleGeometry(12, 56), 7), cobble, { cast: false });
+  plaza.rotation.x = -Math.PI / 2; plaza.position.set(zc('square')[0], 0.012, zc('square')[1]);
   scene.add(plaza);
-  flat(5, 24, 0, -24, cobble, 3.5);      // workshop yard lane
-  flat(7, 24, 0, 24, cobble, 3.5);       // market street
-  flat(24, 5, 24, 0, cobble, 3.5);       // depot lane
+  flat(5, zsize('yard')[1], zc('yard')[0], zc('yard')[1], cobble, 3.5);       // workshop yard lane
+  flat(7, zsize('market')[1], zc('market')[0], zc('market')[1], cobble, 3.5); // market street
+  flat(zsize('depot')[0], 5, zc('depot')[0], zc('depot')[1], cobble, 3.5);    // depot lane
   const driftGeo = new THREE.SphereGeometry(1, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2);
-  for (const k of ['yard', 'pond', 'depot', 'market', 'square']) {
+  // keep drifts off the pond and the rink (centre, radii with a margin for the drift itself)
+  const pondC = remap(-24, -1);
+  const noDrift = [[pondC.x, pondC.z, 10, 10], [30, -66, 14, 11]];
+  const onIce = (x, z) => noDrift.some(([cx, cz, rx, rz]) => ((x - cx) / rx) ** 2 + ((z - cz) / rz) ** 2 < 1);
+  for (const k of ZONE_KEYS.filter((q) => !ZONES[q].indoor)) {
     const [x0, x1, z0, z1] = ZONES[k].rect;
-    for (let i = 0; i < 5; i++) {
+    for (let i = 0; i < 7; i++) {
       const d = mesh(driftGeo, snowMat, { cast: false });
       d.scale.set(1.5 + rnd() * 2.5, 0.1 + rnd() * 0.1, 1.2 + rnd() * 2);
-      d.position.set(x0 + 3 + rnd() * (x1 - x0 - 6), -0.05, z0 + 3 + rnd() * (z1 - z0 - 6));
+      let x, z, tries = 0;
+      do { x = x0 + 3 + rnd() * (x1 - x0 - 6); z = z0 + 3 + rnd() * (z1 - z0 - 6); } while (onIce(x, z) && ++tries < 20);
+      d.position.set(x, -0.05, z);
       d.rotation.y = rnd() * 3;
       scene.add(d);
     }
@@ -181,13 +207,14 @@ export function buildWorld(scene, quality = 2) {
   const candy = mat('candy', { roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.08 });
   const wood = mat('planks', { roughness: 0.85 });
   const darkWood = mat('planks', { roughness: 0.8, color: 0x8a6448 });
-  const zoneWall = (k) => mat(ZONES[k].wall, { roughness: 0.9, ...(ZONES[k].wall === 'planks' ? { color: 0xd8a878 } : {}) });
+  const zoneWall = (k) => mat(ZONES[k].wall, { roughness: 0.9, ...(ZONES[k].wallColor ? { color: ZONES[k].wallColor } : ZONES[k].wall === 'planks' ? { color: 0xd8a878 } : {}) });
   const doorsOn = (vert, line, a, b) => DOORS.filter((d) => isVertical(d.x, d.z) === vert && (vert ? d.x : d.z) === line && (vert ? d.z : d.x) > a && (vert ? d.z : d.x) < b);
   const winsOn = (vert, line, a, b) => WINDOWS.map((w, i) => ({ ...w, i })).filter((w) => isVertical(w.x, w.z) === vert && (vert ? w.x : w.z) === line && (vert ? w.z : w.x) > a && (vert ? w.z : w.x) < b);
   for (const vert of [true, false]) {
-    for (const line of LINES) {
-      for (let s = 0; s < 3; s++) {
-        const a = LINES[s], b = LINES[s + 1];
+    const spans = vert ? Z_LINES : X_LINES;
+    for (const line of vert ? X_LINES : Z_LINES) {
+      for (let s = 0; s < spans.length - 1; s++) {
+        const a = spans[s], b = spans[s + 1];
         // zones either side of this stretch of wall
         const mid = (a + b) / 2;
         const side = (o) => { const p = vert ? [line + o, mid] : [mid, line + o]; return ZONE_KEYS.find((k) => { const [x0, x1, z0, z1] = ZONES[k].rect; return p[0] > x0 && p[0] < x1 && p[1] > z0 && p[1] < z1; }) || null; };
@@ -200,14 +227,16 @@ export function buildWorld(scene, quality = 2) {
         const tile = indoor.length ? (ZONES[indoor[0]].wall === 'ginger' ? 3 : 2.4) : 2.8;
         const ops = [...doorsOn(vert, line, a, b).map((d) => ({ t: vert ? d.z : d.x, w: DOOR_W, h: DOOR_H, door: d })), ...winsOn(vert, line, a, b).map((w) => ({ t: vert ? w.z : w.x, w: WIN_W, h: WIN_H, win: w }))].sort((p, q) => p.t - q.t);
         let cur = a - (s === 0 ? T / 2 : 0);
-        const end = b + (s === 2 ? T / 2 : 0);
+        const end = b + (s === spans.length - 2 ? T / 2 : 0);
         // invisible and tall: nobody climbs or rocket-jumps over a wall
         const tall = (p, q, y0) => { if (q - p > 0.01) { const m = (p + q) / 2; if (vert) addCollider(line, y0, m, T, 60 - y0, q - p, { noBullet: true, hard: true }); else addCollider(m, y0, line, q - p, 60 - y0, T, { noBullet: true, hard: true }); } };
         for (const o of ops) {
           segBox(vert, line, cur, o.t - o.w / 2, 0, H, T, material, tile, { hard: true });
           tall(cur, o.t - o.w / 2, H);
-          // lintel above the opening
+          // lintel above the opening; a window also has a solid sill below it
           if (H > o.h) segBox(vert, line, o.t - o.w / 2, o.t + o.w / 2, o.h, H, T, material, tile, { hard: true });
+          // (no collider: the horde climbs through it, and the window's own collider stops players)
+          if (o.win) { if (vert) addBox(T, WIN_SILL, o.w, line, 0, o.t, material, { tile, collide: false }); else addBox(o.w, WIN_SILL, T, o.t, 0, line, material, { tile, collide: false }); }
           if (o.door) tall(o.t - o.w / 2, o.t + o.w / 2, Math.max(H, DOOR_H + 0.25));
           cur = o.t + o.w / 2;
         }
@@ -324,12 +353,15 @@ export function buildWorld(scene, quality = 2) {
     const c = new THREE.Vector3(def.x, 0, def.z);
     // frame posts and a sill
     const frame = mat('planks', { color: 0x5a3c26 });
+    const SH = WIN_H - WIN_SILL;
     for (const e of [-1, 1]) {
       const p = c.clone().add(new THREE.Vector3(t[0] * e * (WIN_W / 2 + 0.08), 0, t[1] * e * (WIN_W / 2 + 0.08)));
-      addBox(vert ? T + 0.2 : 0.16, WIN_H, vert ? 0.16 : T + 0.2, p.x, 0, p.z, frame, { collide: false });
+      addBox(vert ? T + 0.2 : 0.16, SH, vert ? 0.16 : T + 0.2, p.x, WIN_SILL, p.z, frame, { collide: false });
     }
     addBox(vert ? T + 0.2 : WIN_W + 0.3, 0.16, vert ? WIN_W + 0.3 : T + 0.2, c.x, WIN_H - 0.08, c.z, frame, { collide: false });
-    addBox(vert ? T + 0.3 : WIN_W + 0.3, 0.25, vert ? WIN_W + 0.3 : T + 0.3, c.x, 0, c.z, snowMat, { collide: false });
+    // a deep wooden sill, scuffed by everything that has climbed over it, with snow on top
+    addBox(vert ? T + 0.4 : WIN_W + 0.4, 0.1, vert ? WIN_W + 0.4 : T + 0.4, c.x, WIN_SILL - 0.05, c.z, frame, { collide: false });
+    addBox(vert ? T + 0.1 : WIN_W - 0.1, 0.07, vert ? WIN_W - 0.1 : T + 0.1, c.x, WIN_SILL + 0.05, c.z, snowMat, { collide: false });
     // boards (dynamic: they come and go)
     const g = new THREE.Group();
     g.userData.dynamic = true;
@@ -339,7 +371,7 @@ export function buildWorld(scene, quality = 2) {
     const planks = [];
     for (let i = 0; i < BOARDS; i++) {
       const p = mesh(new THREE.BoxGeometry(WIN_W + 0.35, 0.24, 0.07), plankMat);
-      p.position.set((rnd() - 0.5) * 0.1, 0.45 + i * 0.38, T / 2 + 0.07);
+      p.position.set((rnd() - 0.5) * 0.1, WIN_SILL + 0.2 + i * (WIN_H - WIN_SILL - 0.4) / (BOARDS - 1), T / 2 + 0.07);
       p.rotation.z = (rnd() - 0.5) * 0.35;
       p.userData.base = { x: p.position.x, y: p.position.y, z: p.position.z, rz: p.rotation.z };
       g.add(p); planks.push(p);
@@ -439,9 +471,13 @@ export function buildWorld(scene, quality = 2) {
     },
     cabin(Z) {
       const logs = zoneWall('cabin');
-      addBox(6.5, Z.ceil, 0.3, -32.75, 0, 24.5, logs, { tile: 2.4, extra: { hard: true } });
-      addBox(5.5, Z.ceil, 0.3, -23.75, 0, 24.5, logs, { tile: 2.4, extra: { hard: true } });
-      addBox(3.0, Z.ceil - 2.7, 0.3, -28, 2.7, 24.5, logs, { tile: 2.4, collide: false });
+      // a log partition from the west wall, with a doorway, across part of the room
+      raw(() => {
+        const dw = remap(-28, 24.5), xe = remap(-21, 24.5).x, x0 = Z.rect[0];
+        addBox(dw.x - 1.5 - x0, Z.ceil, 0.3, (x0 + dw.x - 1.5) / 2, 0, dw.z, logs, { tile: 2.4, extra: { hard: true } });
+        addBox(xe - dw.x - 1.5, Z.ceil, 0.3, (dw.x + 1.5 + xe) / 2, 0, dw.z, logs, { tile: 2.4, extra: { hard: true } });
+        addBox(3.0, Z.ceil - 2.7, 0.3, dw.x, 2.7, dw.z, logs, { tile: 2.4, collide: false });
+      });
       // fireplace with a crackling fire
       const fs = mat('stone', { color: 0xb0a898 });
       hearth({ x: -17, z: 12.9, w: 3, h: 2.2, d: 1.0, ow: 1.5, oh: 1.1, oy: 0.12, depth: 0.6, body: fs });
@@ -528,6 +564,80 @@ export function buildWorld(scene, quality = 2) {
     },
   };
 
+  // ---------------------------------------------------------------- the far north's interiors
+  // (written directly in the new grid's coordinates)
+  const NEW_INTERIORS = {
+    // The sorting office: a long counter with a brass grille, walls of pigeonholes,
+    // sorting tables heaped with letters and parcels, sacks of mail everywhere.
+    post(Z) {
+      const [x0, x1, z0, z1] = Z.rect, cx = (x0 + x1) / 2;
+      const walnut = mat('walnut', { roughness: 0.55, clearcoat: 0.3, clearcoatRoughness: 0.3 });
+      const brass = mat('gold', { metalness: 1, roughness: 0.3 });
+      const marble = mat('marble', { roughness: 0.22, clearcoat: 0.6, clearcoatRoughness: 0.1 });
+      // service counter in two runs either side of the way in from the yard
+      const cz = z1 - 5.5;
+      for (const [ax, bx] of [[x0 + 3, cx - 4], [cx + 4, x1 - 2]]) {
+        const len = bx - ax, mx = (ax + bx) / 2;
+        addBox(len, 1.0, 0.9, mx, 0, cz, walnut, { tile: 2 });
+        addBox(len + 0.1, 0.06, 1.05, mx, 1.0, cz, marble, { collide: false, tile: 1.6 });
+        for (let x = ax + 0.15; x <= bx - 0.1; x += 0.22) { const b = mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.7, 6), brass); b.position.set(x, 1.41, cz - 0.3); scene.add(b); }
+        addBox(len, 0.05, 0.06, mx, 1.76, cz - 0.3, brass, { collide: false, tile: 0 });
+        for (let x = ax + 1.2; x < bx - 0.8; x += 2.6) {
+          const sign = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 0.28), new THREE.MeshBasicMaterial({ map: signTexture('POST', '', { w: 256, h: 80, bg: '#1d3a2a', fg: '#ffe7b0' }), toneMapped: false }));
+          sign.position.set(x, 1.95, cz - 0.3); sign.rotation.y = Math.PI; scene.add(sign);
+          const s2 = sign.clone(); s2.rotation.y = 0; s2.position.z = cz - 0.29; scene.add(s2);
+        }
+      }
+      // walls of pigeonholes stuffed with letters
+      const holes = pigeonholeTexture();
+      const unit = (len, x, z, ry) => {
+        const g = new THREE.Group(); g.position.set(x, 0, z); g.rotation.y = ry; scene.add(g);
+        const box = mesh(projectUV(roundedBox(len, 2.6, 0.5, 0.03), 0.9), walnut); box.position.set(0, 1.3, 0); g.add(box);
+        const tx = holes.clone(); tx.repeat.set(len / 2, 1); tx.needsUpdate = true;
+        const face = mesh(new THREE.PlaneGeometry(len - 0.12, 2.3), new THREE.MeshStandardMaterial({ map: tx, roughness: 0.8 }), { cast: false });
+        face.position.set(0, 1.35, 0.252); g.add(face);
+        const c = Math.abs(Math.sin(ry)) > 0.5;
+        addCollider(x, 0, z, c ? 0.5 : len, 2.6, c ? len : 0.5);
+      };
+      unit(4, x0 + 2.6, z0 + 0.7, 0); unit(4, cx - 4.4, z0 + 0.7, 0); unit(3.5, cx + 3.6, z0 + 0.7, 0); unit(4, x1 - 2.9, z0 + 0.7, 0);
+      for (const [x, ry] of [[x0 + 0.7, Math.PI / 2], [x1 - 0.7, -Math.PI / 2]]) { unit(5.5, x, -72.5, ry); unit(4, x, -58.5, ry); }
+      // sorting tables
+      const tableM = mat('planks', { color: 0xb08860, roughness: 0.7 });
+      const paper = [0xf4efe4, 0xffffff, 0xf8e0e8, 0xe0ecf8, 0xf2e6c8];
+      const prng = mulberry32(808);
+      for (const [tx, tz] of [[cx - 7, -71], [cx + 5, -71], [cx - 8, -60], [cx + 6, -60]]) {
+        addBox(5, 0.06, 1.3, tx, 0.86, tz, tableM, { collide: false, tile: 1.5 });
+        for (const ex of [-1, 1]) for (const ez of [-1, 1]) addBox(0.08, 0.86, 0.08, tx + ex * 2.35, 0, tz + ez * 0.55, tableM, { collide: false, tile: 0 });
+        addCollider(tx, 0, tz, 5, 0.92, 1.3);
+        // heaps of envelopes and a few parcels
+        for (let i = 0; i < 26; i++) {
+          const e = mesh(new THREE.BoxGeometry(0.22, 0.008, 0.11), mat(null, { color: paper[i % paper.length], roughness: 0.9 }), { cast: false });
+          e.position.set(tx + (prng() - 0.5) * 4.2, 0.925 + prng() * 0.05, tz + (prng() - 0.5) * 0.9); e.rotation.y = prng() * Math.PI; scene.add(e);
+        }
+        for (let i = 0; i < 3; i++) { const sz = 0.25 + prng() * 0.2; const pk = makePresent(sz, sz * 0.7, sz, i + Math.round(tx)); pk.position.set(tx - 1.8 + i * 1.6 + prng() * 0.4, 0.89, tz + (prng() - 0.5) * 0.5); pk.rotation.y = prng() * 3; scene.add(pk); }
+      }
+      // sacks of mail in the corners
+      const mail = ['MAIL', '✉ NORTH POLE POST ✉', '#2a3a8a'];
+      for (const [sx, sz] of [[x0 + 2.2, z0 + 2.4], [x0 + 3.2, z0 + 2.9], [x1 - 2.2, z0 + 2.4], [x1 - 3.3, z0 + 2.8], [x1 - 2.6, z1 - 2], [x1 - 3.6, z1 - 2.3], [x0 + 2.4, z1 - 2]]) {
+        const sk = makeSack({ r: 0.38, h: 0.95, color: 0xe8dcc4, flat: 0.75, lump: 0.07, seed: Math.round(sx * 7 + sz), label: mail, weave: 0.08, lean: (prng() - 0.5) * 0.15 });
+        sk.position.set(sx, 0, sz); sk.rotation.y = prng() * 6; scene.add(sk); addCyl(sx, sz, 0.4, 1);
+      }
+      // a red pillar box for letters to Santa
+      const red = mat('paint', { color: 0xc01020, roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.06 });
+      const pb = new THREE.Group(); pb.position.set(cx - 6.5, 0, z1 - 1.2); scene.add(pb);
+      const body = mesh(new THREE.CylinderGeometry(0.34, 0.36, 1.3, 32), red); body.position.y = 0.65; pb.add(body);
+      const cap = mesh(new THREE.SphereGeometry(0.38, 32, 12, 0, Math.PI * 2, 0, Math.PI / 2), red); cap.position.y = 1.32; cap.scale.y = 0.6; pb.add(cap);
+      const band = mesh(new THREE.CylinderGeometry(0.385, 0.385, 0.06, 32), brass); band.position.y = 1.32; pb.add(band);
+      const slot = mesh(new THREE.BoxGeometry(0.3, 0.05, 0.05), mat(null, { color: 0x111111 })); slot.position.set(0, 1.05, -0.34); pb.add(slot);
+      const plate = new THREE.Mesh(new THREE.PlaneGeometry(0.5, 0.3), new THREE.MeshBasicMaterial({ map: signTexture('LETTERS', 'to Santa', { w: 256, h: 150, bg: '#7a0a14', fg: '#ffe7b0' }), toneMapped: false }));
+      plate.position.set(0, 0.75, -0.365); plate.rotation.y = Math.PI; pb.add(plate);
+      addCyl(cx - 6.5, z1 - 1.2, 0.4, 1.5);
+      hangLamp(cx - 7, 4.9, -63); hangLamp(cx + 6, 4.9, -63); hangLamp(cx, 4.9, -73); hangLamp(cx, 4.9, -55);
+      pointLight(cx, 4.5, -58, 0xffd8a8, 24, 22);
+      pointLight(cx, 4.5, -72, 0xffd8a8, 24, 22);
+    },
+  };
+
   function stainedGlass() {
     const c = document.createElement('canvas'); c.width = 128; c.height = 208;
     const x = c.getContext('2d');
@@ -568,11 +678,20 @@ export function buildWorld(scene, quality = 2) {
       scene.add(slab);
     }
     void roofM;
-    const tri = new THREE.Shape([new THREE.Vector2(-d / 2, 0), new THREE.Vector2(d / 2, 0), new THREE.Vector2(0, Math.tan(pitch) * d / 2)]);
-    const triGeo = scaleUV(new THREE.ShapeGeometry(tri), 0.4);
+    // The roof sits a little above the walls (it pitches up from its overhanging eave), so
+    // close the gap: a band of wall along each eave, and gable ends that rise straight up
+    // to the underside of the roof before following its slope.
+    const thick = (line, ext) => (line === ext[0] || line === ext[1] ? 1.2 : 0.8);
+    const gap = 0.24 + Math.tan(pitch) * 0.8 + 0.06;
+    for (const zl of [z0, z1]) {
+      const tz = thick(zl, [BOUNDS.minZ, BOUNDS.maxZ]);
+      addBox(w + 1.2, gap, tz, cx, Z.ceil, zl, zoneWall(k), { collide: false, tile: 2.4 });
+    }
     for (const s of [-1, 1]) {
-      const tm = mesh(triGeo, zoneWall(k));
-      tm.position.set(cx + s * (w / 2 + 0.6), Z.ceil + 0.2, cz);
+      const xl = s < 0 ? x0 : x1, tx = thick(xl, [BOUNDS.minX, BOUNDS.maxX]), hw = d / 2 + 0.6;
+      const pent = new THREE.Shape([new THREE.Vector2(-hw, 0), new THREE.Vector2(hw, 0), new THREE.Vector2(hw, gap), new THREE.Vector2(0, gap + Math.tan(pitch) * hw), new THREE.Vector2(-hw, gap)]);
+      const tm = mesh(scaleUV(new THREE.ShapeGeometry(pent), 0.4), zoneWall(k), { cast: false });
+      tm.position.set(xl + s * (tx / 2 + 0.01), Z.ceil - 0.01, cz);
       tm.rotation.y = s * Math.PI / 2;
       scene.add(tm);
     }
@@ -588,10 +707,15 @@ export function buildWorld(scene, quality = 2) {
         if (i % 2 === 0) icicles.push({ x: lx + 0.3, y: Z.ceil + 0.05, z: cz + s * (half - 0.05), s: 0.5 + rnd() * 0.9 });
       }
     }
-    INTERIORS[k]?.(Z);
+    // the original buildings are furnished in the old map's coordinates
+    if (NEW_INTERIORS[k]) NEW_INTERIORS[k](Z); else remapped(() => INTERIORS[k]?.(Z));
   }
 
   // ---------------------------------------------------------------- the great tree (Town Square)
+  // (the old map's outdoor dressing, moved into the new grid as it is added)
+  RM = true;
+  const TC = remap(0, 0);
+  W.treeAt = TC;
   const PLINTH_R = 3.4;
   const plinth = mesh(scaleUV(new THREE.CylinderGeometry(PLINTH_R, PLINTH_R + 0.15, 0.4, 40), 6, 0.5), stone);
   plinth.position.y = 0.2;
@@ -607,7 +731,7 @@ export function buildWorld(scene, quality = 2) {
     for (let i = 0; i < 260; i++) {
       const t = i / 260, y = y0 + t * (y1 - y0), r = ra(y) + 0.06;
       const a = t * Math.PI * 2 * 8;
-      bulbs.push({ x: Math.cos(a) * r, y: y + 0.4, z: Math.sin(a) * r });
+      bulbs.push({ x: TC.x + Math.cos(a) * r, y: y + 0.4, z: TC.z + Math.sin(a) * r });
     }
   }
   const treeLight = new THREE.PointLight(0xffb060, 60, 30, 1.6);
@@ -624,8 +748,11 @@ export function buildWorld(scene, quality = 2) {
   }
 
   // ---------------------------------------------------------------- frozen pond (slippery!)
-  const pond = { x: -24, z: -1, r: 6.2 };
+  const pc = remap(-24, -1);
+  const pond = { x: pc.x, z: pc.z, r: 6.2 };
   W.pond = pond;
+  W.ice = [{ x: pond.x, z: pond.z, rx: pond.r, rz: pond.r }];
+  RM = false;
   const ice = mesh(scaleUV(new THREE.CircleGeometry(pond.r, 48), 2.5), mat('ice', { roughness: 0.25, metalness: 0.15, polygonOffset: true, polygonOffsetFactor: -2 }), { cast: false });
   ice.rotation.x = -Math.PI / 2; ice.position.set(pond.x, 0.015, pond.z);
   scene.add(ice);
@@ -639,6 +766,7 @@ export function buildWorld(scene, quality = 2) {
     rock.rotation.set(rnd() * 3, rnd() * 3, rnd() * 3);
     scene.add(rock);
   }
+  RM = true;
 
   // ---------------------------------------------------------------- outdoor cover and decoration
   const fort = (x, z, len, vert) => {
@@ -689,6 +817,79 @@ export function buildWorld(scene, quality = 2) {
   buildStall(8, 20, -Math.PI / 2, 3);
   buildStall(8, 29.5, -Math.PI / 2, 4);
   crate(-3, 31); stack(3.5, 17, 5);
+
+  // ---------------------------------------------------------------- the far north outdoors
+  function buildNorth() {
+    const lampPost = (x, z) => {
+      const post = mesh(new THREE.CylinderGeometry(0.09, 0.13, 3.6, 10), candy); post.position.set(x, 1.8, z); scene.add(post);
+      const cap = mesh(new THREE.CylinderGeometry(0.32, 0.22, 0.12, 8), mat('metal', { metalness: 0.7, roughness: 0.4, color: 0x333333 })); cap.position.set(x, 4.25, z); scene.add(cap);
+      const lamp = mesh(new THREE.BoxGeometry(0.34, 0.5, 0.34), glowMat(0xffd28a)); lamp.position.set(x, 3.95, z); scene.add(lamp);
+      addCyl(x, z, 0.16, 4);
+      W.lamps.push(new THREE.Vector3(x, 3.95, z));
+      const h = new THREE.Sprite(haloMat); h.position.set(x, 3.95, z); h.scale.setScalar(2.4); scene.add(h);
+    };
+    const tree = (x, z, h) => { const t = makePineTree(h); t.position.set(x, 0, z); scene.add(t); addCyl(x, z, 0.5, h); };
+
+    // Candy Cane Grove: firs, giant candy canes and sugared gumdrops either side of a
+    // path from the factory door round to the post office
+    flat(4, 15, -40, -57.5, cobble, 3.5);
+    flat(25, 4, -29.5, -65, cobble, 3.5);
+    for (const [x, z, h] of [[-48, -55, 6.5], [-47, -76, 7], [-33, -77, 6], [-21, -76, 7.5], [-22, -54, 5.5], [-31, -56, 6], [-45, -70, 5], [-26, -71, 6.5], [-35, -71, 5.5]]) tree(x, z, h);
+    const caneGeo = scaleUV(new THREE.CylinderGeometry(0.17, 0.19, 3.2, 20), 1, 3.2 / (Math.PI * 0.36));
+    for (const [x, z, ry] of [[-36, -58, 0.3], [-44, -60, 2], [-28, -60, 4], [-31, -74, 1], [-41, -75, 5], [-20, -70, 3]]) {
+      const g = new THREE.Group(); g.position.set(x, 0, z); g.rotation.y = ry; scene.add(g);
+      const stem = mesh(caneGeo, candy); stem.position.y = 1.6; g.add(stem);
+      const hook = mesh(scaleUV(new THREE.TorusGeometry(0.45, 0.18, 14, 24, Math.PI), 4, 1), candy); hook.position.set(0.45, 3.2, 0); g.add(hook);
+      addCyl(x, z, 0.25, 3.6);
+    }
+    const sugar = (c) => mat('frosting', { color: c, roughness: 0.55, clearcoat: 0.4, clearcoatRoughness: 0.5 });
+    for (const [x, z, r, c] of [[-24, -58, 0.9, 0xe02040], [-47, -63, 0.8, 0x30c060], [-37, -77, 1.0, 0x9040d0], [-19, -57, 0.7, 0xf0c020], [-29, -78, 0.8, 0xff7a20], [-45, -52.5, 0.7, 0xff60b0]]) {
+      const gd = mesh(new THREE.SphereGeometry(r, 28, 14, 0, Math.PI * 2, 0, Math.PI / 2), sugar(c)); gd.scale.y = 1.15; gd.position.set(x, 0, z); scene.add(gd);
+      addCyl(x, z, r * 0.9, r * 1.1);
+    }
+    fort(-34, -61.5, 4, false); fort(-24, -69, 4, true);
+    lampPost(-38, -62.5); lampPost(-24, -62.5);
+
+    // Skating Rink: an oval of glassy ice inside low boards, benches and a cocoa stall,
+    // strings of lights criss-crossing overhead
+    const rink = { x: 30, z: -66, rx: 9.5, rz: 6.5 };
+    W.ice.push(rink);
+    const rinkIce = mesh(scaleUV(new THREE.CircleGeometry(1, 72), 3, 2), mat('ice', { roughness: 0.12, metalness: 0.15, clearcoat: 1, clearcoatRoughness: 0.05, polygonOffset: true, polygonOffsetFactor: -2 }), { cast: false });
+    rinkIce.rotation.x = -Math.PI / 2; rinkIce.scale.set(rink.rx, rink.rz, 1); rinkIce.position.set(rink.x, 0.016, rink.z); scene.add(rinkIce);
+    const line = mesh(new THREE.PlaneGeometry(0.3, rink.rz * 2 - 0.4), mat(null, { color: 0xc01828, roughness: 0.3, polygonOffset: true, polygonOffsetFactor: -3 }), { cast: false });
+    line.rotation.x = -Math.PI / 2; line.position.set(rink.x, 0.018, rink.z); scene.add(line);
+    const ring = mesh(new THREE.RingGeometry(1.9, 2.1, 48), mat(null, { color: 0x2050c0, roughness: 0.3, polygonOffset: true, polygonOffsetFactor: -3 }), { cast: false });
+    ring.rotation.x = -Math.PI / 2; ring.position.set(rink.x, 0.019, rink.z); scene.add(ring);
+    const boardM = mat('paint', { color: 0xf4f6fa, roughness: 0.35, clearcoat: 0.8 }), railM = mat('paint', { color: 0xc01828, roughness: 0.3, clearcoat: 1 });
+    const N = 44, bx = rink.rx + 0.35, bz = rink.rz + 0.35;
+    const pt = (a) => [rink.x + Math.cos(a) * bx, rink.z + Math.sin(a) * bz];
+    for (let i = 0; i < N; i++) {
+      const a0 = (i / N) * Math.PI * 2, a1 = ((i + 1) / N) * Math.PI * 2, am = (a0 + a1) / 2;
+      // gaps to skate in by at each end and each side
+      if ([0, Math.PI / 2, Math.PI, Math.PI * 1.5, Math.PI * 2].some((g) => Math.abs(am - g) < 0.16)) continue;
+      const [ax, az] = pt(a0), [cx2, cz2] = pt(a1), len = Math.hypot(cx2 - ax, cz2 - az), ry = -Math.atan2(cz2 - az, cx2 - ax);
+      const b = mesh(new THREE.BoxGeometry(len + 0.04, 1.0, 0.08), boardM); b.position.set((ax + cx2) / 2, 0.5, (az + cz2) / 2); b.rotation.y = ry; scene.add(b);
+      const r = mesh(new THREE.BoxGeometry(len + 0.06, 0.07, 0.14), railM); r.position.set((ax + cx2) / 2, 1.03, (az + cz2) / 2); r.rotation.y = ry; scene.add(r);
+      for (let k = 0; k <= 2; k++) { const t = k / 2; W.cyls.push({ x: ax + (cx2 - ax) * t, z: az + (cz2 - az) * t, r: 0.18, minY: 0, maxY: 1.06 }); }
+    }
+    const bench = (x, z, ry) => {
+      const g = new THREE.Group(); g.position.set(x, 0, z); g.rotation.y = ry; scene.add(g);
+      const wd = mat('walnut', { roughness: 0.6 });
+      const seat = mesh(projectUV(roundedBox(2.2, 0.07, 0.45, 0.02), 0.9), wd); seat.position.y = 0.45; g.add(seat);
+      const back = mesh(projectUV(roundedBox(2.2, 0.4, 0.06, 0.02), 0.9), wd); back.position.set(0, 0.8, -0.22); back.rotation.x = -0.12; g.add(back);
+      for (const e of [-1, 1]) { const l = mesh(new THREE.BoxGeometry(0.06, 0.45, 0.4), mat('gunmetal', { metalness: 0.7, roughness: 0.45 })); l.position.set(e * 0.95, 0.225, 0); g.add(l); }
+      const c = Math.abs(Math.sin(ry)) > 0.5;
+      addCollider(x, 0, z, c ? 0.5 : 2.2, 0.5, c ? 2.2 : 0.5);
+    };
+    bench(24, -56.8, Math.PI); bench(36, -56.8, Math.PI); bench(24, -75.2, 0); bench(36, -75.2, 0);
+    buildStall(19.6, -54.5, Math.PI, 6);
+    for (const [x, z] of [[19, -58.5], [41, -58.5], [19, -73.5], [41, -73.5]]) lampPost(x, z);
+    // lights strung corner to corner, sagging in the middle
+    for (const [a, b] of [[[19, -58.5], [41, -73.5]], [[19, -73.5], [41, -58.5]]]) {
+      for (let i = 0; i <= 40; i++) { const t = i / 40; bulbs.push({ x: a[0] + (b[0] - a[0]) * t, y: 4.1 - Math.sin(Math.PI * t) * 0.9, z: a[1] + (b[1] - a[1]) * t }); }
+    }
+    for (const [x, z, h] of [[17.5, -78, 6], [43, -78, 6.5], [17.5, -51.5, 5]]) tree(x, z, h);
+  }
 
   function buildStall(x, z, rot, variant) {
     const g = new THREE.Group();
@@ -777,7 +978,8 @@ export function buildWorld(scene, quality = 2) {
       plate.position.set(x - W3 / 3 + i * (W3 / 3), 2.2, z - D / 2 + 0.05); plate.rotation.y = Math.PI; scene.add(plate);
       plate.rotation.y = 0;
     }
-    for (let i = 0; i <= 24; i++) bulbs.push({ x: x - W3 / 2 - 0.4 + (i / 24) * (W3 + 0.8), y: 2.45 - Math.abs(Math.sin(i * 0.8)) * 0.1, z: z - D / 2 - 0.75 });
+    const o = RM ? remap(x, z) : { x, z }, ox = o.x - x, oz = o.z - z;
+    for (let i = 0; i <= 24; i++) bulbs.push({ x: ox + x - W3 / 2 - 0.4 + (i / 24) * (W3 + 0.8), y: 2.45 - Math.abs(Math.sin(i * 0.8)) * 0.1, z: oz + z - D / 2 - 0.75 });
   }
 
   // ---------------------------------------------------------------- lamp posts
@@ -791,9 +993,11 @@ export function buildWorld(scene, quality = 2) {
     const lamp = mesh(new THREE.BoxGeometry(0.34, 0.5, 0.34), glowMat(0xffd28a));
     lamp.position.set(x, 3.95, z); scene.add(lamp);
     addCyl(x, z, 0.16, 4);
-    W.lamps.push(new THREE.Vector3(x, 3.95, z));
+    const lp = remap(x, z);
+    W.lamps.push(new THREE.Vector3(lp.x, 3.95, lp.z));
     if (i < lightBudget) pointLight(x, 3.7, z, 0xffc27a, 36, 17);
   });
+  RM = false;
   const haloMat = new THREE.SpriteMaterial({ map: TX.glow, color: 0xffc070, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0.55 });
   for (const p of W.lamps) {
     const s = new THREE.Sprite(haloMat);
@@ -802,19 +1006,30 @@ export function buildWorld(scene, quality = 2) {
   }
 
   // trees dotted round the outdoor zones
-  for (const [x, z, h] of [[-33, -9.5, 5.5], [-14.5, -7, 5], [-34, 9, 6], [-9.5, 33.5, 4.5], [9, -34.5, 5], [-9, -34.5, 4.5], [33, -9, 5], [28, 9, 5.5]]) {
+  remapped(() => {
+    for (const [x, z, h] of [[-33, -9.5, 5.5], [-14.5, -7, 5], [-34, 9, 6], [-9.5, 33.5, 4.5], [9, -34.5, 5], [-9, -34.5, 4.5], [33, -9, 5], [28, 9, 5.5]]) {
+      const t = makePineTree(h, { ornaments: false });
+      t.position.set(x, 0, z);
+      scene.add(t);
+      addCyl(x, z, 0.5, h);
+    }
+  });
+  // and a few more in the extra room the bigger grid gives the old outdoor zones
+  for (const [x, z, h] of [[-46, -9, 6], [-44, 10, 5.5], [-22, 13, 5], [-11, -38, 5], [11, 43, 5], [12, 21.5, 4.5], [18, -11, 6], [41, 10, 5]]) {
     const t = makePineTree(h, { ornaments: false });
     t.position.set(x, 0, z);
     scene.add(t);
     addCyl(x, z, 0.5, h);
   }
+  buildNorth();
 
   // ---------------------------------------------------------------- forest + mountains outside
-  buildForest(scene, W, rnd);
+  const houses = buildOutskirts(scene, W, rnd);
+  buildForest(scene, W, rnd, houses);
   const mtnMat = new THREE.MeshStandardMaterial({ map: TX.snow, color: 0x8899bb, roughness: 1, flatShading: true });
-  for (let i = 0; i < 18; i++) {
-    const a = (i / 18) * Math.PI * 2 + rnd() * 0.2, r = 170 + rnd() * 60;
-    const h = 40 + rnd() * 50, w = 40 + rnd() * 40;
+  for (let i = 0; i < 22; i++) {
+    const a = (i / 22) * Math.PI * 2 + rnd() * 0.2, r = 230 + rnd() * 70;
+    const h = 55 + rnd() * 65, w = 50 + rnd() * 50;
     const m = new THREE.Mesh(new THREE.ConeGeometry(w, h, 6 + Math.floor(rnd() * 3), 1), mtnMat);
     m.position.set(Math.cos(a) * r, h / 2 - 4, Math.sin(a) * r);
     m.rotation.y = rnd() * 3;
@@ -877,6 +1092,7 @@ export function buildWorld(scene, quality = 2) {
       B.mesh.instanceColor.needsUpdate = true;
     }
   };
+  delete scene.add; // back to the ordinary Object3D.add
   return W;
 }
 
@@ -927,6 +1143,33 @@ export function buildHearth({ x = 0, y = 0, z = 0, rotY = 0, w, h, d, ow, oh, oy
     }
   }
   return { group: g, emberM, flames };
+}
+
+// Pigeonholes: a grid of dark cubbies, most of them holding a few letters.
+let pigeonTex = null;
+function pigeonholeTexture() {
+  if (pigeonTex) return pigeonTex;
+  const Wd = 512, Hd = 576, c = document.createElement('canvas'); c.width = Wd; c.height = Hd;
+  const x = c.getContext('2d'), r = mulberry32(515);
+  x.fillStyle = '#5a3a24'; x.fillRect(0, 0, Wd, Hd);
+  const cols = 8, rows = 9, cw = Wd / cols, ch = Hd / rows, f = 7;
+  const paper = ['#f4efe4', '#ffffff', '#f6d8e0', '#d8e6f6', '#efe0b8', '#e8c8a0'];
+  for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) {
+    const px = i * cw + f / 2, py = j * ch + f / 2, w = cw - f, h = ch - f;
+    const g = x.createLinearGradient(0, py, 0, py + h); g.addColorStop(0, '#120a06'); g.addColorStop(1, '#2e1c10');
+    x.fillStyle = g; x.fillRect(px, py, w, h);
+    const n = Math.floor(r() * 5);
+    for (let k = 0; k < n; k++) {
+      const ew = w * (0.55 + r() * 0.35), eh = h * (0.1 + r() * 0.08);
+      x.save(); x.translate(px + w / 2 + (r() - 0.5) * 6, py + h - 3 - k * eh * 0.85); x.rotate((r() - 0.5) * 0.12);
+      x.fillStyle = paper[Math.floor(r() * paper.length)]; x.fillRect(-ew / 2, -eh, ew, eh);
+      x.fillStyle = 'rgba(170,30,40,0.85)'; x.fillRect(ew / 2 - 9, -eh + 2, 5, Math.max(3, eh - 4));
+      x.restore();
+    }
+    x.fillStyle = '#c8a040'; x.fillRect(px + w / 2 - 7, py + h + 1, 14, 3);
+  }
+  pigeonTex = new THREE.CanvasTexture(c); pigeonTex.colorSpace = THREE.SRGBColorSpace; pigeonTex.wrapS = THREE.RepeatWrapping; pigeonTex.anisotropy = 4;
+  return pigeonTex;
 }
 
 // ---------------------------------------------------------------- cakes and sacks
@@ -1012,7 +1255,7 @@ function sackShape(r, h, flat, lump, seed, lean = 0) {
   };
 }
 const smoothstep = (t) => { t = Math.min(1, Math.max(0, t)); return t * t * (3 - 2 * t); };
-let flourDecal = null;
+const sackDecals = new Map();
 export function makeSack({ r = 0.45, h = 1.1, color = 0xffffff, flat = 0.8, lump = 0.06, seed = 1, tie = 0x6a5030, label = false, weave = 0.12, lean = 0 } = {}) {
   const g = new THREE.Group();
   const prof = [[0, 0], [0.7, 0], [0.92, 0.04], [1, 0.16], [1, 0.42], [0.93, 0.6], [0.76, 0.74], [0.5, 0.83], [0.27, 0.87], [0.21, 0.895], [0.27, 0.94], [0.38, 0.99], [0.4, 1.0], [0.3, 0.985], [0.15, 0.95], [0, 0.94]];
@@ -1026,14 +1269,17 @@ export function makeSack({ r = 0.45, h = 1.1, color = 0xffffff, flat = 0.8, lump
   rope.rotation.x = Math.PI / 2; rope.scale.set(1, flat, 1); rope.position.set(lean * h * 0.8, h * 0.895 * (1 - 0.054), 0); g.add(rope);
   if (label) {
     // stencilled lettering, following the body's own bulge so it sits on the cloth
-    if (!flourDecal) {
+    const [word, sub, ink] = label === true ? ['FLOUR', '★ NORTH POLE MILL ★', '#9a2a2a'] : label;
+    if (!sackDecals.has(word)) {
       const c = document.createElement('canvas'); c.width = 256; c.height = 128;
       const x = c.getContext('2d');
-      x.fillStyle = '#9a2a2a'; x.textAlign = 'center'; x.textBaseline = 'middle';
-      x.font = 'bold 64px Georgia, serif'; x.fillText('FLOUR', 128, 58);
-      x.font = 'bold 22px Georgia, serif'; x.fillStyle = '#2a4a8a'; x.fillText('★ NORTH POLE MILL ★', 128, 104);
-      flourDecal = new THREE.CanvasTexture(c); flourDecal.colorSpace = THREE.SRGBColorSpace; flourDecal.anisotropy = 4;
+      x.fillStyle = ink; x.textAlign = 'center'; x.textBaseline = 'middle';
+      x.font = 'bold 64px Georgia, serif'; x.fillText(word, 128, 58);
+      x.font = 'bold 22px Georgia, serif'; x.fillStyle = '#2a4a8a'; x.fillText(sub, 128, 104);
+      const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
+      sackDecals.set(word, t);
     }
+    const flourDecal = sackDecals.get(word);
     const lg = new THREE.CylinderGeometry(r, r, h * 0.22, 16, 2, true, -0.55, 1.1), lp = lg.attributes.position;
     lg.translate(0, h * 0.3, 0);
     for (let i = 0; i < lp.count; i++) { const v = f(lp.getX(i) * 1.004, lp.getY(i), lp.getZ(i) * 1.004); lp.setXYZ(i, v[0], v[1], v[2]); }
@@ -1204,13 +1450,59 @@ export function makePineTree(h = 6, { ornaments = false } = {}) {
   return g;
 }
 
-function buildForest(scene, W, rnd) {
-  const A = ARENA, spots = [];
+// Forest all round the village walls, thinning out into the distance, with clearings
+// left for the farmsteads.
+// Farmsteads out in the snow beyond the walls: log houses with glowing windows and
+// smoking chimneys, and long low hills, so the village sits in a wider country.
+function buildOutskirts(scene, W, rnd) {
+  const B = BOUNDS, cx = (B.minX + B.maxX) / 2, cz = (B.minZ + B.maxZ) / 2, clear = [];
+  const logM = mat('planks', { color: 0x9a7050, roughness: 0.9 }), roofM = mat('roof', { roughness: 0.85, color: 0x5a3a2a });
+  const glow = new THREE.MeshBasicMaterial({ color: 0xffc070, toneMapped: false, fog: true });
+  const snowM = mat('snow', { roughness: 0.95, color: 0xdfe6f2 });
+  for (let i = 0; i < 16; i++) {
+    const a = (i / 16) * Math.PI * 2 + rnd() * 0.3, r = 95 + rnd() * 70;
+    const x = cx + Math.cos(a) * r * 1.1, z = cz + Math.sin(a) * r;
+    const w = 7 + rnd() * 5, d = 5 + rnd() * 3, h = 3 + rnd() * 1.5, ry = rnd() * Math.PI;
+    const g = new THREE.Group(); g.position.set(x, 0, z); g.rotation.y = ry; scene.add(g);
+    const body = mesh(tiledBox(w, h, d, 2.4), logM, { cast: false }); body.position.y = h / 2; g.add(body);
+    const pitch = 0.6, half = d / 2 + 0.5, sw = half / Math.cos(pitch), rise = Math.tan(pitch) * half;
+    for (const s of [-1, 1]) {
+      const slab = mesh(scaleUV(new THREE.BoxGeometry(w + 1, 0.3, sw), (w + 1) / 6, sw / 6), roofM, { cast: false });
+      slab.position.set(0, h + rise / 2, s * half / 2); slab.rotation.x = s * pitch; g.add(slab);
+      const sn = mesh(new THREE.BoxGeometry(w + 1.05, 0.12, sw * 0.9), snowM, { cast: false });
+      sn.position.set(0, h + rise / 2 + 0.2, s * half / 2); sn.rotation.x = s * pitch; g.add(sn);
+    }
+    const gable = new THREE.Shape([new THREE.Vector2(-d / 2, 0), new THREE.Vector2(d / 2, 0), new THREE.Vector2(0, Math.tan(pitch) * d / 2)]);
+    for (const s of [-1, 1]) { const t = mesh(new THREE.ShapeGeometry(gable), logM, { cast: false }); t.position.set(s * (w / 2 + 0.01), h, 0); t.rotation.y = s * Math.PI / 2; g.add(t); }
+    for (let k = 0; k < 2 + Math.floor(rnd() * 2); k++) {
+      const win = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 1.0), glow);
+      win.position.set(-w / 2 + 1.5 + k * 2.2, h * 0.5, d / 2 + 0.01); g.add(win);
+    }
+    const ch = mesh(tiledBox(0.8, rise + 1.6, 0.8, 1.5), mat('brick'), { cast: false }); ch.position.set(w * 0.3, h + (rise + 1.6) / 2, -0.6); g.add(ch);
+    g.updateMatrixWorld(true);
+    if (i % 2 === 0) W.emitters.push({ type: 'smoke', pos: new THREE.Vector3(w * 0.3, h + rise + 1.9, -0.6).applyMatrix4(g.matrixWorld) });
+    clear.push({ x, z, r: Math.max(w, d) * 0.9 + 3 });
+  }
+  for (let i = 0; i < 14; i++) {
+    const a = rnd() * Math.PI * 2, r = 120 + rnd() * 90;
+    const hill = mesh(new THREE.SphereGeometry(1, 24, 10, 0, Math.PI * 2, 0, Math.PI / 2), snowM, { cast: false });
+    hill.scale.set(30 + rnd() * 35, 6 + rnd() * 10, 22 + rnd() * 25); hill.rotation.y = rnd() * 3;
+    hill.position.set(cx + Math.cos(a) * r, -1, cz + Math.sin(a) * r); scene.add(hill);
+  }
+  return clear;
+}
+
+function buildForest(scene, W, rnd, clear = []) {
+  const B = BOUNDS, spots = [];
+  const cx = (B.minX + B.maxX) / 2, cz = (B.minZ + B.maxZ) / 2;
   let tries = 0;
-  while (spots.length < 230 && tries++ < 5000) {
-    const x = (rnd() * 2 - 1) * 95, z = (rnd() * 2 - 1) * 95;
-    const m = Math.max(Math.abs(x), Math.abs(z));
-    if (m < A + 4.5) continue;
+  while (spots.length < 900 && tries++ < 20000) {
+    const x = cx + (rnd() * 2 - 1) * 200, z = cz + (rnd() * 2 - 1) * 200;
+    const out = Math.max(B.minX - x, x - B.maxX, B.minZ - z, z - B.maxZ);
+    if (out < 4.5) continue;
+    // denser near the walls, sparser far off
+    if (rnd() < Math.min(0.75, out / 160)) continue;
+    if (clear.some((c) => (c.x - x) ** 2 + (c.z - z) ** 2 < c.r * c.r)) continue;
     if (spots.some((s) => (s.x - x) ** 2 + (s.z - z) ** 2 < 9)) continue;
     spots.push({ x, z, h: 6 + rnd() * 7, r: rnd() * 6 });
   }
@@ -1232,5 +1524,5 @@ function buildForest(scene, W, rnd) {
   const pine = mat('pine', { roughness: 0.95 }), snow = mat('snow', { roughness: 0.95 });
   layerGeos.forEach((g) => mk(g, pine));
   capGeos.forEach((g) => mk(g, snow));
-  for (const sp of spots) if (Math.abs(sp.x) < 52 && Math.abs(sp.z) < 52) W.cyls.push({ x: sp.x, z: sp.z, r: 0.5, minY: 0, maxY: sp.h });
+  for (const sp of spots) if (sp.x > B.minX - 16 && sp.x < B.maxX + 16 && sp.z > B.minZ - 16 && sp.z < B.maxZ + 16) W.cyls.push({ x: sp.x, z: sp.z, r: 0.5, minY: 0, maxY: sp.h });
 }

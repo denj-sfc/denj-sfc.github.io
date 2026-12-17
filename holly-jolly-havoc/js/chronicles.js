@@ -10,9 +10,11 @@ import * as THREE from 'three';
 import { mat, mesh } from './materials.js';
 import { TX } from './textures.js';
 import { audio } from './audio.js';
+import { remap } from './layout.js';
 
 // ------------------------------------------------------------------ lore data
 // Positions are chosen to be inside each zone but away from existing stations.
+// (positions are in the original map's coordinates, moved into the bigger grid below)
 const ENTRIES = [
   {
     id: 'square', zone: 'Town Square', x: 8, z: 9,
@@ -72,7 +74,7 @@ const ENTRIES = [
 <p>Please finish what I couldn't. I'm sorry about the oven.</p>
 <p class="sig">— Pepper Nib, Formerly Chief Artificer</p>`,
   },
-];
+].map((e) => ({ ...e, ...remap(e.x, e.z) }));
 
 // ---------------------------------------------------------------- 3D model
 function buildMusicBox() {

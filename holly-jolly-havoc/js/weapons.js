@@ -667,6 +667,8 @@ export class Arsenal {
           if (res.world) {
             const n = res.world;
             g.fx.impact(end, n, end.y < 0.05 ? 'snow' : 'stone');
+            // a mark where it struck: a bullet hole, a splat of snow, or a burst of frost
+            if (end.y > 0.05 && n.box?.hard && !n.box.door) g.fx.bulletMark(end, n, this.cur === 'flurry' ? 'snow' : this.cur === 'icicle' ? 'frost' : 'hole');
             if (end.y < 0.05 && this.cur === 'flurry' && Math.random() < 0.3) g.fx.decal(end.x, end.z, 'splat', 0.5);
           }
         }
@@ -768,7 +770,7 @@ export class Arsenal {
     }
     hits.sort((a, b) => a.t - b.t);
     if (!pierce && hits.length) return { t: hits[0].t, world: null, hits: [hits[0]] };
-    return { t: wt, world: wh ? { x: wh.nx, y: wh.ny, z: wh.nz } : null, hits };
+    return { t: wt, world: wh ? { x: wh.nx, y: wh.ny, z: wh.nz, box: wh.box } : null, hits };
   }
 
   aimPoint(origin, dir) {

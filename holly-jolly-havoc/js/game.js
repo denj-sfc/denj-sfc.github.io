@@ -6,11 +6,11 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { buildEnvironment, GradeShader, addSnowGlitter, buildAurora, GameAOPass } from './graphics.js';
-import { buildWorld, ARENA } from './world.js';
+import { buildWorld } from './world.js';
 import { mergeWorld } from './merge.js';
 import { Nav } from './nav.js';
 import { Effects, Snowfall } from './effects.js';
-import { ZONES } from './layout.js';
+import { ZONES, BOUNDS } from './layout.js';
 import { Player } from './player.js';
 import { Arsenal, WEAPONS } from './weapons.js';
 import { Projectiles } from './projectiles.js';
@@ -98,8 +98,10 @@ export class Game {
     addSnowGlitter(this.world.groundMat, this.world.moonDir);
     this.aurora = buildAurora();
     this.scene.add(this.aurora);
-    this.nav = new Nav(this.world);
-    this.navBig = new Nav(this.world, 52, 1, { carve: false });
+    // the flow-field grid covers the village plus a margin outside the walls, where the horde spawns
+    const NB = { minX: BOUNDS.minX - 10, maxX: BOUNDS.maxX + 10, minZ: BOUNDS.minZ - 10, maxZ: BOUNDS.maxZ + 10 };
+    this.nav = new Nav(this.world, NB);
+    this.navBig = new Nav(this.world, NB, 1, { carve: false });
     this.fx = new Effects(this);
     this.snow = new Snowfall(this.scene, settings.quality >= 1 ? 5000 : 2500);
     this.snow.setRoofs(Object.values(ZONES).filter((z) => z.indoor).map((z) => z.rect));
@@ -627,6 +629,7 @@ export class Game {
       audio.setListener(this.player.pos.x, this.player.pos.y, this.player.pos.z, this.player.yaw);
       this.hud.update(dt);
     }
+    this.world.followShadow?.(this.camera.position);
     this.world.update(dt, this.time);
     this.aurora.material.uniforms.time.value = this.time;
     if (this.grade) {
@@ -661,4 +664,3 @@ export class Game {
   }
 }
 
-export { ARENA };

@@ -31,26 +31,31 @@ import { TX } from './textures.js';
 import { audio } from './audio.js';
 import { PERK_KEYS } from './perks.js';
 import { MAX_WLEVEL } from './weapons.js';
+import { remap } from './layout.js';
 
 export const ST = { LETTER: 0, BELLS: 1, LANTERNS: 2, FORGE: 3, STAR: 4, BOSS: 5, DONE: 6 };
 const F_CHAPEL = 1, F_POND = 2, F_OVEN = 4, F_SHOT = 8, F_ICE = 16;
 const F_MITT = 32, F_HUNG = 64, F_WARM = 128, F_GIFT = 256;   // the hidden "Warm Hands" path
 
-const LETTER = { x: -2.5, z: 2.4 };                  // on the tree's plinth
-const CHAPEL_BELL = new THREE.Vector3(31, 5.3, -24);  // hanging in the chapel rafters
-const POND_BELL = { x: -26.5, z: -2.6 };              // frozen into the pond
-const OVEN = { x: 25, z: 33.5 };                      // in front of the bakery oven
-const FRAME = { x: 16.2, z: -34.7 };                  // bell frame beside the chapel dais
-const LANTERNS = [{ x: -30, z: -20, name: 'Toy Factory' }, { x: 28, z: -4, name: 'Reindeer Depot' }, { x: -6, z: 28.5, name: 'Market Street' }];
-const CRYSTALS = [[8.5, -7.5], [-8.5, -7.5], [0, 9.5]];
+// Places are given in the original map's coordinates and moved into the bigger grid.
+const R = (x, z) => remap(x, z);
+const V = (x, y, z) => { const p = remap(x, z); return new THREE.Vector3(p.x, y, p.z); };
+const TREE = R(0, 0);                                 // the great tree
+const LETTER = R(-2.5, 2.4);                          // on the tree's plinth
+const CHAPEL_BELL = V(31, 5.3, -24);                  // hanging in the chapel rafters
+const POND_BELL = R(-26.5, -2.6);                     // frozen into the pond
+const OVEN = R(25, 33.5);                             // in front of the bakery oven
+const FRAME = R(16.2, -34.7);                         // bell frame beside the chapel dais
+const LANTERNS = [{ ...R(-30, -20), name: 'Toy Factory' }, { ...R(28, -4), name: 'Reindeer Depot' }, { ...R(-6, 28.5), name: 'Market Street' }];
+const CRYSTALS = [[8.5, -7.5], [-8.5, -7.5], [0, 9.5]].map(([x, z]) => { const p = R(x, z); return [p.x, p.z]; });
 const TREE_R = 5.2;           // how close to the tree you need to be to place the star
 const SOUL_R = 7.5;           // kills this close to a lantern feed it
 const FORGE_TIME = 15;
 const OVEN_TIME = 2.6;
 const PHASES = [0.66, 0.33];  // health fractions where the Wraith shields up
-const MITTENS = { x: -26, z: 3.6 };                  // frozen into the ice near the pond's south edge
-const HEARTH = { x: -17, z: 14.6 };                  // in front of the lodge fireplace
-const TREE_MITTENS = new THREE.Vector3(2.4, 0.5, 2.6); // tucked on the plinth beside the letter
+const MITTENS = R(-26, 3.6);                         // frozen into the ice near the pond's south edge
+const HEARTH = R(-17, 14.6);                         // in front of the lodge fireplace
+const TREE_MITTENS = V(2.4, 0.5, 2.6);               // tucked on the plinth beside the letter
 const PRY_TIME = 3;
 const DRY_TIME = 20;
 
@@ -145,8 +150,8 @@ export class Quest {
     const lh = this.halo(0xffe0a0, 0.7, 0.3); letter.add(lh);
     letter.position.set(LETTER.x, 0.48, LETTER.z); letter.rotation.y = 0.8;
     this.letter = letter;
-    const la = Math.atan2(LETTER.z, LETTER.x);
-    add({ x: Math.cos(la) * 4.1, z: Math.sin(la) * 4.1, r: 1.5, active: () => true, describe: () => ({ text: this.s.st === ST.LETTER ? 'Read the crumpled letter' : 'Read the letter again', act: () => this.readLetter() }) });
+    const la = Math.atan2(LETTER.z - TREE.z, LETTER.x - TREE.x);
+    add({ x: TREE.x + Math.cos(la) * 4.1, z: TREE.z + Math.sin(la) * 4.1, r: 1.5, active: () => true, describe: () => ({ text: this.s.st === ST.LETTER ? 'Read the crumpled letter' : 'Read the letter again', act: () => this.readLetter() }) });
 
     // chapel bell, hanging on a rope from the rafters
     this.chapelBell = this.dyn(this.makeBell());
@@ -165,16 +170,25 @@ export class Quest {
 
     // a glint in the bakery oven
     this.ovenGlint = this.dyn(this.halo(0xe8f4ff, 0.5, 0.9));
-    this.ovenGlint.position.set(25.3, 0.8, 34.45);
+    this.ovenGlint.position.copy(V(25.3, 0.8, 34.45));
     this.ovenT = 0; this.ovenBurnT = 0;
     add({ x: OVEN.x, z: OVEN.z, r: 1.5, active: () => this.bellsOut() && !(this.s.f & F_OVEN), describe: (dt, input) => this.ovenPrompt(dt, input) });
 
     // the bell frame beside the chapel dais
     const frame = this.dyn(new THREE.Group());
-    const wood = mat('planks', { color: 0x5a3a22, roughness: 0.7 }), gold = mat('gold', { metalness: 0.85, roughness: 0.3 });
-    for (const e of [-1, 1]) { const p = mesh(new THREE.BoxGeometry(0.16, 2.4, 0.16), wood); p.position.set(e * 0.85, 1.2, 0); frame.add(p); }
-    const bar = mesh(new THREE.CylinderGeometry(0.06, 0.06, 1.9, 8), gold); bar.rotation.z = Math.PI / 2; bar.position.y = 2.3; frame.add(bar);
-    const foot = mesh(new THREE.BoxGeometry(2, 0.1, 0.6), wood); foot.position.y = 0.05; frame.add(foot);
+    // a carved bell stand: turned posts with gilt finials, a beam with three empty hooks
+    const wood = mat('walnut', { roughness: 0.5, clearcoat: 0.4, clearcoatRoughness: 0.3 }), gold = mat('gold', { metalness: 1, roughness: 0.25 });
+    const prof = [[0.12, 0], [0.12, 0.08], [0.07, 0.14], [0.06, 0.5], [0.09, 0.58], [0.05, 0.66], [0.05, 2.0], [0.08, 2.08], [0.08, 2.4]].map(([r, y]) => new THREE.Vector2(r, y));
+    for (const e of [-1, 1]) {
+      const p = mesh(new THREE.LatheGeometry(prof, 20), wood); p.position.set(e * 0.85, 0.1, 0); frame.add(p);
+      const fin = mesh(new THREE.SphereGeometry(0.09, 16, 10), gold); fin.position.set(e * 0.85, 2.58, 0); frame.add(fin);
+    }
+    const beam = mesh(new THREE.BoxGeometry(2.0, 0.16, 0.18), wood); beam.position.y = 2.36; frame.add(beam);
+    for (const x of [-0.55, 0, 0.55]) {
+      const hook = mesh(new THREE.TorusGeometry(0.05, 0.012, 8, 16, Math.PI * 1.5), gold); hook.position.set(x, 2.2, 0); hook.rotation.z = Math.PI * 0.75; frame.add(hook);
+      const stem = mesh(new THREE.CylinderGeometry(0.01, 0.01, 0.08, 6), gold); stem.position.set(x, 2.26, 0); frame.add(stem);
+    }
+    const foot = mesh(new THREE.BoxGeometry(2.1, 0.1, 0.7), wood); foot.position.y = 0.05; frame.add(foot);
     this.frameBells = [-0.55, 0, 0.55].map((x) => { const b = this.makeBell(); b.position.set(x, 1.72, 0); b.visible = false; frame.add(b); return b; });
     frame.position.set(FRAME.x, 0, FRAME.z);
     W.addCollider(FRAME.x, 0, FRAME.z, 2, 2.4, 0.6);
@@ -211,7 +225,7 @@ export class Quest {
     this.forgeSpot = F;
     add({ x: F.use.x, z: F.use.z, pri: 0.2, active: () => this.s.st === ST.FORGE, describe: () => this.forgePrompt() });
     // the tree: anywhere around the plinth
-    add({ x: 0, z: 0, r: TREE_R, pri: 1, active: () => this.s.st === ST.STAR && this.s.car === this.me(), dist: (P) => Math.hypot(P.pos.x, P.pos.z), describe: () => ({ text: 'Return the Frozen Star to the great tree', sub: this.s.f & F_WARM ? 'The warm mittens go with it' : this.s.f & F_MITT ? 'The mittens by the fire aren’t ready…' : '', act: () => this.send('place') }) });
+    add({ x: TREE.x, z: TREE.z, r: TREE_R, pri: 1, active: () => this.s.st === ST.STAR && this.s.car === this.me(), dist: (P) => Math.hypot(P.pos.x - TREE.x, P.pos.z - TREE.z), describe: () => ({ text: 'Return the Frozen Star to the great tree', sub: this.s.f & F_WARM ? 'The warm mittens go with it' : this.s.f & F_MITT ? 'The mittens by the fire aren’t ready…' : '', act: () => this.send('place') }) });
 
     // hidden path: the child's mittens, frozen at the pond's edge
     this.mittIce = this.dyn(new THREE.Group());
@@ -223,7 +237,7 @@ export class Quest {
     add({ x: MITTENS.x, z: MITTENS.z, r: 1.6, active: () => this.mittensOut() && !(this.s.f & F_MITT), describe: (dt, input) => this.pryPrompt(dt, input) });
     // drying by the lodge fire
     this.mantelMitts = this.dyn(makeMittens());
-    this.mantelMitts.position.set(-15.2, 1.72, 13.72);
+    this.mantelMitts.position.copy(V(-15.2, 1.72, 13.72));
     add({ x: HEARTH.x, z: HEARTH.z, r: 1.8, active: () => (this.s.f & F_MITT) && !(this.s.f & F_WARM) && this.s.st < ST.BOSS, describe: () => this.hearthPrompt() });
     // given to the tree
     this.treeMitts = this.dyn(makeMittens());
@@ -372,7 +386,7 @@ export class Quest {
       if (this.ovenBurnT <= 0) {
         this.ovenBurnT = 0.7;
         if (P.hp > 12) P.hurt(6, new THREE.Vector3(OVEN.x, 0, OVEN.z + 2));
-        g.fx.burst(new THREE.Vector3(25, 0.9, 34.3), { count: 6, color: 0xff9030, speed: 2, size: 0.2, glow: true, gravity: -3, life: 0.5 });
+        g.fx.burst(V(25, 0.9, 34.3), { count: 6, color: 0xff9030, speed: 2, size: 0.2, glow: true, gravity: -3, life: 0.5 });
       }
       if (this.ovenT >= OVEN_TIME) { this.ovenT = 0; this.send('oven'); }
     } else { this.ovenT = 0; this.ovenBurnT = 0; }
@@ -452,7 +466,7 @@ export class Quest {
     if (found > foundOld && fxOn) {
       audio.play('silverBell', { pitch: [1, 1.12, 1.26][found - 1] || 1 });
       hud.toast(`🔔 ${who === 'You' ? 'You found' : who + ' found'} a silver bell (${found}/3)`, 'power', '#e8f4ff');
-      if (s.f & F_OVEN && !(old.f & F_OVEN)) g.fx.burst(new THREE.Vector3(25, 1, 34.2), { count: 20, color: 0xff9030, speed: 4, size: 0.2, glow: true, gravity: -2 });
+      if (s.f & F_OVEN && !(old.f & F_OVEN)) g.fx.burst(V(25, 1, 34.2), { count: 20, color: 0xff9030, speed: 4, size: 0.2, glow: true, gravity: -2 });
     }
     this.ovenGlint.visible = this.bellsOutFor(s) && !(s.f & F_OVEN);
 
@@ -547,7 +561,7 @@ export class Quest {
         // the true ending: the Wraith remembers
         this.later(0.8, () => {
           hud.banner('The Wraith remembers…', 'It takes the little mittens, and melts into warm light', 3.4);
-          const top = new THREE.Vector3(0, 6, 0);
+          const top = V(0, 6, 0);
           g.fx.burst(top, { count: 90, color: 0xffd890, speed: 8, size: 0.3, life: 1.8, glow: true, gravity: -1 });
           g.fx.sparkle(TREE_MITTENS.clone(), 0xffe0a0, 30, 4, 0.4);
           audio.play('powerOn');
@@ -696,7 +710,7 @@ export class Quest {
     if (this.fireworks > 0) {
       this.fireworks -= dt;
       if (Math.random() < dt * 5) {
-        const p = new THREE.Vector3((Math.random() - 0.5) * 30, 14 + Math.random() * 8, (Math.random() - 0.5) * 30);
+        const p = new THREE.Vector3(TREE.x + (Math.random() - 0.5) * 30, 14 + Math.random() * 8, TREE.z + (Math.random() - 0.5) * 30);
         const c = [0xffd040, 0xff4060, 0x60ff90, 0x60c0ff, 0xffffff][(Math.random() * 5) | 0];
         g.fx.burst(p, { count: 50, color: c, speed: 9, size: 0.28, life: 1.6, glow: true, gravity: 3, up: 0 });
         audio.play('explode', { pos: p, vol: 0.25 });
@@ -712,7 +726,7 @@ export class Quest {
       const f = this.starFly;
       f.t += dt / 2.2;
       const k = Math.min(1, f.t);
-      const top = this.world.treeStar ? this.world.treeStar.getWorldPosition(new THREE.Vector3()) : new THREE.Vector3(0, 13, 0);
+      const top = this.world.treeStar ? this.world.treeStar.getWorldPosition(new THREE.Vector3()) : V(0, 13, 0);
       this.starPos.lerpVectors(f.from, top, k * k * (3 - 2 * k));
       this.starPos.y += Math.sin(k * Math.PI) * 4;
       show = true;
@@ -781,7 +795,7 @@ export class Quest {
     const g = this.game, W = g.waves;
     this.bossSpawned = true;
     if (!W.p) W.p = W.params(Math.max(1, W.wave));
-    const at = new THREE.Vector3(0, 0, -7.5);
+    const at = V(0, 0, -7.5);
     g.fx.puff(at.clone().setY(1), 0xbfe8ff, 30, 3, 1.6);
     g.fx.burst(at.clone().setY(1), { count: 60, color: 0xd8f2ff, speed: 10, size: 0.3, life: 1.2, glow: true });
     const e = W.spawn('wraith', at, { hpMul: 1 + 0.6 * (g.playerCount() - 1) });

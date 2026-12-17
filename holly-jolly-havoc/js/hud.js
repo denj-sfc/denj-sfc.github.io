@@ -1,7 +1,7 @@
 // Heads-up display: DOM-driven overlay plus a canvas minimap.
 import { WEAPONS, WEAPON_ORDER } from './weapons.js';
 import { POWERS } from './pickups.js';
-import { ARENA } from './world.js';
+import { BOUNDS } from './layout.js';
 import { PERKS } from './perks.js';
 import { TEAM_COLORS } from './remote.js';
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -259,7 +259,7 @@ export class Hud {
   }
 
   drawMinimap() {
-    const g = this.game, P = g.player, c = this.mm, S = 180, R = S / 2, range = 42, k = R / range;
+    const g = this.game, P = g.player, c = this.mm, S = 180, R = S / 2, range = 48, k = R / range;
     c.clearRect(0, 0, S, S);
     c.save();
     c.beginPath(); c.arc(R, R, R - 2, 0, Math.PI * 2); c.clip();
@@ -270,12 +270,14 @@ export class Hud {
     g.map.drawMinimap(c, k, true);
     // landmarks
     c.fillStyle = 'rgba(80,200,120,0.6)';
-    c.beginPath(); c.arc(0, 0, 3.4 * k, 0, Math.PI * 2); c.fill();
-    if (g.world.pond) { c.fillStyle = 'rgba(140,210,255,0.35)'; c.beginPath(); c.arc(g.world.pond.x * k, g.world.pond.z * k, g.world.pond.r * k, 0, Math.PI * 2); c.fill(); }
+    const tc = g.world.treeAt || { x: 0, z: 0 };
+    c.beginPath(); c.arc(tc.x * k, tc.z * k, 3.4 * k, 0, Math.PI * 2); c.fill();
+    c.fillStyle = 'rgba(140,210,255,0.35)';
+    for (const ic of g.world.ice || []) { c.beginPath(); c.ellipse(ic.x * k, ic.z * k, ic.rx * k, ic.rz * k, 0, 0, Math.PI * 2); c.fill(); }
     c.fillStyle = 'rgba(255,255,255,0.13)';
     for (const b of g.world.boxes) {
       if (b.playerOnly || b.noBullet || b.off || b.win || b.ceiling || b.door || b.maxY > 20) continue;
-      if (Math.abs(b.minX) > ARENA + 2 && Math.abs(b.maxX) > ARENA + 2) continue;
+      if (b.maxX < BOUNDS.minX - 2 || b.minX > BOUNDS.maxX + 2 || b.maxZ < BOUNDS.minZ - 2 || b.minZ > BOUNDS.maxZ + 2) continue;
       c.fillRect(b.minX * k, b.minZ * k, (b.maxX - b.minX) * k, (b.maxZ - b.minZ) * k);
     }
     // doors, windows, machines on top
