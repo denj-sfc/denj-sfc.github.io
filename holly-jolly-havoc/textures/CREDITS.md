@@ -1,26 +1,41 @@
 # Texture credits
 
-The photo-scanned surface textures in this folder come from [Poly Haven](https://polyhaven.com)
-and are released under **CC0** (public domain). They were resized and recompressed; `roof` and
-`crate` were composited, `checker` was recoloured and `straw` was colour-graded for the game.
-
-| File | Source | Author(s) |
-|---|---|---|
-| snow | [snow_02](https://polyhaven.com/a/snow_02) | Rob Tuytel |
-| cobble | [cobblestone_floor_08](https://polyhaven.com/a/cobblestone_floor_08) | Rob Tuytel |
-| brick | [red_brick_03](https://polyhaven.com/a/red_brick_03) | Rob Tuytel |
-| stone | [rustic_stone_wall_02](https://polyhaven.com/a/rustic_stone_wall_02) | Amal Kumar |
-| planks | [planks_brown_10](https://polyhaven.com/a/planks_brown_10) | Rob Tuytel |
-| bark | [pine_bark](https://polyhaven.com/a/pine_bark) | Dimitrios Savva |
-| roof | [clay_roof_tiles](https://polyhaven.com/a/clay_roof_tiles), with snow added | Amal Kumar |
-| crate | built from [weathered_planks](https://polyhaven.com/a/weathered_planks) | Dario Barresi, Dimitrios Savva |
-| walnut (gun stocks) | [dark_wood](https://polyhaven.com/a/dark_wood) | Dimitrios Savva, Dario Barresi, Rico Cilliers |
-| rock (boulders) | [rock_boulder_dry](https://polyhaven.com/a/rock_boulder_dry) | Dimitrios Savva, Rico Cilliers |
-| checker (bakery floor) | [floor_tiles_06](https://polyhaven.com/a/floor_tiles_06), recoloured red and cream | Rob Tuytel |
-| straw (hay bales) | [thatch_roof_angled](https://polyhaven.com/a/thatch_roof_angled), graded golden | Rob Tuytel, Dimitrios Savva |
+The surface textures in this folder (snow, cobble, brick, stone, planks, bark, roof, crate,
+walnut, rock, checker, straw) are AI-generated. The colour maps were made with Google's Gemini
+image model ("Nano Banana") for this game. The normal and roughness maps were derived from
+them with `tools/texmaps.py`, which also evens out baked-in lighting and makes them tile. Where
+it was asked to, it scaled the colour and normal strength to match the Poly Haven scans these
+replaced, so the game's tints and lighting still look right.
 
 Each texture has a colour map (`name.jpg`), an OpenGL normal map (`name_n.jpg`) and a
-roughness map (`name_r.jpg`). All other textures in the game are generated in code
-(`js/textures.js`), most of them (metal, gun steel, brass, enamel, grip polymer, wool,
-felt, fur, candy, ice, pine, gingerbread, marble, bale ends, sacking, buttercream) with their own normal and
-roughness maps as well.
+roughness map (`name_r.jpg`).
+
+## Regenerating
+
+The original generated images are not kept in the repo. To replace one, save the new image
+outside `textures/` and run, from `holly-jolly-havoc/`:
+
+```
+python3 tools/texmaps.py path/to/image.png NAME [flags]
+```
+
+These flags were used for the current set:
+
+| File | Flags |
+|---|---|
+| snow | `--match-colour --hp 220 --soften 1.5` |
+| crate | `--match-colour --no-tile --keep-repeats` (a single crate face, not a tiling surface) |
+| checker (bakery floor) | `--no-tile --keep-repeats --hp 8` (an exact 4×4 grid; keeps colour borders from reading as steps) |
+| roof | none (more snow than the old roof, so colour matching would grey it) |
+| planks | `--match-colour --keep-repeats` |
+| brick | `--match-colour --invert-height` (pale mortar, so dark means raised) |
+| straw (hay bales), rock (boulders), walnut (gun stocks), bark, stone, cobble | `--match-colour` |
+
+`--match-colour` and the normal and roughness matching compare against the file being
+replaced, so once a texture has been swapped they match its current version.
+
+## Everything else
+
+All other textures in the game are generated in code (`js/textures.js`). Most of them (metal,
+gun steel, brass, enamel, grip polymer, wool, felt, fur, candy, ice, pine, gingerbread, marble,
+bale ends, sacking, buttercream) have their own normal and roughness maps as well.

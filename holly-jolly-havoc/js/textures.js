@@ -1,6 +1,6 @@
 // Textures. Building surfaces (snow, stone, brick, wood, bark, roof tiles), boulders
-// and gun stocks use photo-scanned CC0 materials from Poly Haven (textures/, see
-// textures/CREDITS.md), each with colour, normal and roughness maps. Everything else
+// and gun stocks load photo-real materials from textures/ (made with tools/texmaps.py,
+// see textures/CREDITS.md), each with colour, normal and roughness maps. Everything else
 // (metals, fabrics, candy, ice, wrapping paper, sky, sparkles…) is painted here at
 // load time, most of it with its own normal and roughness maps too, and a photo that
 // fails to load falls back to a procedural version.
@@ -968,7 +968,7 @@ const PHOTOS = {
   snow: 2, cobble: 1.75, brick: 2.4, stone: 1.9, planks: 2.4, bark: 1.4, roof: 0.75, crate: 1,
   // gun furniture (weapons project their own UVs) and loose boulders
   walnut: 1, rock: 1.5,
-  // bakery floor (a checkered marble scan, recoloured) and hay bales (graded thatch)
+  // bakery floor (red and cream marble checkerboard) and hay bales
   checker: 1, straw: 1,
 };
 
