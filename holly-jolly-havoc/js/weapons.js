@@ -267,31 +267,36 @@ function vmRifle() {
   const gold = mat('gold', { metalness: 0.85, roughness: 0.25 });
   const wood = mat('planks', { color: 0x9a6038, roughness: 0.6 });
   const blk = mat(null, { color: 0x3e444e, metalness: 0.25, roughness: 0.5 });
-  Mk(g, new THREE.BoxGeometry(0.07, 0.085, 0.42), red, 0, 0.05, -0.1);
+  // receiver ends just behind the rear sight, so aiming doesn't put a red slab under your eye
+  Mk(g, new THREE.BoxGeometry(0.07, 0.085, 0.34), red, 0, 0.05, -0.14);
   Mk(g, new THREE.CylinderGeometry(0.016, 0.018, 0.36, 10), blk, 0, 0.065, -0.48, Math.PI / 2);
   Mk(g, new THREE.BoxGeometry(0.062, 0.06, 0.26), wood, 0, 0.032, -0.38);
   for (const z of [-0.29, -0.47]) Mk(g, new THREE.TorusGeometry(0.037, 0.007, 6, 14), gold, 0, 0.042, z);
   Mk(g, new THREE.BoxGeometry(0.045, 0.15, 0.06), blk, 0, -0.065, -0.13, -0.22);
   Mk(g, new THREE.BoxGeometry(0.045, 0.12, 0.055), wood, 0, -0.05, 0.03, 0.25);
-  Mk(g, new THREE.BoxGeometry(0.05, 0.075, 0.24), wood, 0, 0.0, 0.2, -0.08);
+  // stock drops away from the sight line so it sits below the view when aiming, not under your eye
+  Mk(g, new THREE.BoxGeometry(0.05, 0.07, 0.24), wood, 0, -0.022, 0.15, 0.2);
   // nutcracker hat badge on the left of the receiver: seen from the hip, out of the sight line
   const hatM = mat(null, { color: 0x141414, roughness: 0.6 });
-  Mk(g, new THREE.CylinderGeometry(0.019, 0.024, 0.03, 12), hatM, -0.05, 0.055, 0.03, 0, 0, Math.PI / 2);
-  Mk(g, new THREE.CylinderGeometry(0.0245, 0.0245, 0.007, 12), gold, -0.039, 0.055, 0.03, 0, 0, Math.PI / 2);
-  Mk(g, new THREE.CylinderGeometry(0.02, 0.02, 0.003, 12), mat(null, { color: 0xc0182a, roughness: 0.4 }), -0.0655, 0.055, 0.03, 0, 0, Math.PI / 2);
-  // iron sights, both centred on the sight line (y = 0.112):
-  // rear aperture ring with protective ears on a base block
-  Mk(g, new THREE.BoxGeometry(0.05, 0.012, 0.022), blk, 0, 0.0985, -0.02);
-  for (const s of [-1, 1]) Mk(g, new THREE.BoxGeometry(0.006, 0.036, 0.02), blk, s * 0.022, 0.11, -0.02);
-  Mk(g, new THREE.TorusGeometry(0.014, 0.004, 8, 24), blk, 0, 0.112, -0.02);
-  // front post with a glowing bead inside a hood
-  Mk(g, new THREE.BoxGeometry(0.038, 0.012, 0.02), blk, 0, 0.088, -0.6);
-  Mk(g, new THREE.BoxGeometry(0.005, 0.02, 0.006), blk, 0, 0.102, -0.6);
-  glowDot(g, 0xffd040, 0, 0.112, -0.6, 0.0032);
-  Mk(g, new THREE.TorusGeometry(0.016, 0.0025, 6, 16, Math.PI), blk, 0, 0.106, -0.6);
-  for (const s of [-1, 1]) Mk(g, new THREE.BoxGeometry(0.005, 0.012, 0.006), blk, s * 0.016, 0.1, -0.6);
+  Mk(g, new THREE.CylinderGeometry(0.019, 0.024, 0.03, 12), hatM, -0.05, 0.055, -0.06, 0, 0, Math.PI / 2);
+  Mk(g, new THREE.CylinderGeometry(0.0245, 0.0245, 0.007, 12), gold, -0.039, 0.055, -0.06, 0, 0, Math.PI / 2);
+  Mk(g, new THREE.CylinderGeometry(0.02, 0.02, 0.003, 12), mat(null, { color: 0xc0182a, roughness: 0.4 }), -0.0655, 0.055, -0.06, 0, 0, Math.PI / 2);
+  // Iron sights, both centred on the sight line (y = 0.138). Both stand on risers so the line runs
+  // well clear of the receiver; with it just above the receiver, aiming showed a wall of red.
+  // rear aperture ring with protective ears, on a riser on the receiver
+  Mk(g, new THREE.BoxGeometry(0.036, 0.026, 0.03), blk, 0, 0.1055, -0.02);
+  Mk(g, new THREE.BoxGeometry(0.05, 0.012, 0.022), blk, 0, 0.1245, -0.02);
+  for (const s of [-1, 1]) Mk(g, new THREE.BoxGeometry(0.006, 0.036, 0.02), blk, s * 0.022, 0.136, -0.02);
+  Mk(g, new THREE.TorusGeometry(0.014, 0.004, 8, 24), blk, 0, 0.138, -0.02);
+  // front post with a glowing bead inside a hood, on a tower rising from the barrel
+  Mk(g, new THREE.BoxGeometry(0.014, 0.026, 0.02), blk, 0, 0.095, -0.6);
+  Mk(g, new THREE.BoxGeometry(0.038, 0.012, 0.02), blk, 0, 0.114, -0.6);
+  Mk(g, new THREE.BoxGeometry(0.005, 0.02, 0.006), blk, 0, 0.128, -0.6);
+  glowDot(g, 0xffd040, 0, 0.138, -0.6, 0.0032);
+  Mk(g, new THREE.TorusGeometry(0.016, 0.0025, 6, 16, Math.PI), blk, 0, 0.132, -0.6);
+  for (const s of [-1, 1]) Mk(g, new THREE.BoxGeometry(0.005, 0.012, 0.006), blk, s * 0.016, 0.126, -0.6);
   mittens(g, [0, -0.045, 0.06], [0, -0.01, -0.36]);
-  return { g, muzzle: new THREE.Vector3(0, 0.065, -0.67), sightY: 0.112, hip: [0.26, -0.24, -0.47], ads: -0.36 };
+  return { g, muzzle: new THREE.Vector3(0, 0.065, -0.67), sightY: 0.138, hip: [0.26, -0.24, -0.47], ads: -0.36 };
 }
 function vmAurora() {
   const g = new THREE.Group();

@@ -32,7 +32,8 @@ export function mergeWorld(root, isDynamic = () => false) {
   root.updateMatrixWorld(true);
   const buckets = new Map();
   const visit = (o) => {
-    if (isDynamic(o) || o.userData.dynamic) return;
+    // hidden things (e.g. the mittens on wall-buy guns) stay as they are: merged, they'd be drawn
+    if (isDynamic(o) || o.userData.dynamic || !o.visible) return;
     if (o.isMesh && !o.isInstancedMesh && !o.isSkinnedMesh && o.children.length === 0 && !Array.isArray(o.material)) {
       const k = bucketKey(o);
       if (!buckets.has(k)) buckets.set(k, []);

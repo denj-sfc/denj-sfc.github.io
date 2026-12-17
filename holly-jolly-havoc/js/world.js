@@ -886,7 +886,7 @@ export function makePineTree(h = 6, { ornaments = false } = {}) {
     // underneath it looks like boughs sloping up rather than a ceiling. Same rim as the tier above.
     const ud = lh * 0.35, ukey = `u${key}`;
     if (!pineGeoCache.has(ukey)) pineGeoCache.set(ukey, scaleUV(branchRim(new THREE.ConeGeometry(r, ud, PINE_SEGS, 2, true), ud, r * 0.1, droop), 3, 1));
-    const under = mesh(pineGeoCache.get(ukey), pineUnder, { cast: false });
+    const under = mesh(pineGeoCache.get(ukey), pineUnder); // casts: it's what shades the tier below from the moon
     under.position.y = cone.position.y - lh / 2 + ud / 2 + 0.01;
     under.rotation.y = i;
     g.add(under);
