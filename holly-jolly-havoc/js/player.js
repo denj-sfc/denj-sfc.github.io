@@ -248,7 +248,7 @@ export class Player {
     this.camY = Math.abs(this.camY - targetY) > 1 ? targetY : THREE.MathUtils.lerp(this.camY, targetY, Math.min(1, dt * 18));
     // health comes back in full once you've been out of harm's way for a moment
     this.regenDelay -= dt;
-    if (this.regenDelay <= 0 && this.hp < this.maxHp && !this.downed) this.hp = Math.min(this.maxHp, this.hp + dt * (g.gifts.has('cocoa') ? 40 : 20));
+    if (this.regenDelay <= 0 && this.hp < this.maxHp && !this.downed) this.hp = Math.min(this.maxHp, this.hp + dt * (g.gifts.has('cocoa') ? 40 : 20) * (g.perks.has('mulled') ? 2 : 1));
   }
 
   // slide physics: friction, a little steering, and bowling over anything in the way
@@ -328,7 +328,7 @@ export class Player {
       audio.play('armorHit', { vol: 0.6 });
     }
     this.hp -= d;
-    this.regenDelay = g.gifts.has('cocoa') ? 2.5 : 4.5;
+    this.regenDelay = (g.gifts.has('cocoa') ? 2.5 : 4.5) * (g.perks.has('mulled') ? 0.5 : 1);
     g.stats.damageTaken += d;
     if (from) {
       const dx = this.pos.x - from.x, dz = this.pos.z - from.z, L = Math.hypot(dx, dz) || 1;

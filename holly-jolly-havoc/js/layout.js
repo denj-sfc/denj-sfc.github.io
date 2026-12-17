@@ -111,14 +111,23 @@ const OLD_PERKS = {
   eggnog: { x: 34.9, z: 0, f: [-1, 0] },
   stocking: { x: -34.9, z: 30, f: [1, 0] },
   kick: { x: 34.9, z: 30, f: [-1, 0] },
+  // newer machines, placed straight in the current grid (raw)
+  mulled: { x: 14.15, z: 27, f: [-1, 0], raw: true },     // market, east wall
+  tally: { x: -16.15, z: -38, f: [1, 0], raw: true },     // yard, west wall
+  topper: { x: -17.85, z: -70.5, f: [-1, 0], raw: true }, // grove, east wall
+  steady: { x: 15.85, z: -59.5, f: [1, 0], raw: true },   // rink, west wall
 };
-export const PERK_SPOTS = Object.fromEntries(Object.entries(OLD_PERKS).map(([k, v]) => [k, R(v)]));
+export const PERK_SPOTS = Object.fromEntries(Object.entries(OLD_PERKS).map(([k, v]) => [k, v.raw ? v : R(v)]));
 export const WALL_BUYS = [
   { id: 'flurry', x: 6, z: 11.55, f: [0, -1], price: 1000 },
   { id: 'rifle', x: -11.55, z: -18, f: [1, 0], price: 1400 },
   { id: 'bauble', x: -18, z: -11.55, f: [0, 1], price: 1500 },
   { id: 'icicle', x: 12.45, z: -17, f: [1, 0], price: 2500 },
-].map(R);
+  { id: 'revolver', x: 14.55, z: 36, f: [-1, 0], price: 900, raw: true },     // market
+  { id: 'coach', x: 35, z: -14.55, f: [0, 1], price: 1250, raw: true },       // depot
+  { id: 'dmr', x: -16.55, z: -53.75, f: [1, 0], price: 1750, raw: true },     // post office
+  { id: 'lmg', x: 15.45, z: 38, f: [1, 0], price: 2250, raw: true },          // bakery
+].map((w) => (w.raw ? w : R(w)));
 export const BOX_SPOTS = [
   { x: 10.9, z: 6, f: [-1, 0] },
   { x: -10.9, z: -29, f: [1, 0] },

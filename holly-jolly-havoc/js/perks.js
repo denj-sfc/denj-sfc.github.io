@@ -13,6 +13,10 @@ export const PERKS = {
   rootbeer: { name: 'Reindeer Root Beer', icon: '🦌', color: 0xc06a2a, cost: 2000, power: true, desc: '+15% move speed, dash recharges 40% faster' },
   stocking: { name: 'Third Stocking', icon: '🧦', color: 0xd02a3a, cost: 4000, power: true, desc: 'Carry a third weapon' },
   kick: { name: 'Krampus Kick', icon: '🔥', color: 0xff5a20, cost: 2500, power: true, desc: 'Immune to your own blasts; slides into enemies explode' },
+  mulled: { name: 'Mulled Cider', icon: '🍎', color: 0xc8401a, cost: 2000, power: true, desc: 'Health starts coming back sooner, twice as fast' },
+  steady: { name: 'Snow Globe Steady', icon: '🔮', color: 0x58b8f0, cost: 2500, power: true, desc: '35% less recoil and spread, faster aiming' },
+  tally: { name: 'Tinsel Tally', icon: '🎀', color: 0xe0b030, cost: 2500, power: true, desc: '+25% cookies from every hit and kill' },
+  topper: { name: 'Star Topper', icon: '⭐', color: 0xf0e050, cost: 3000, power: true, desc: 'Headshots deal 50% more damage' },
 };
 export const PERK_KEYS = Object.keys(PERKS);
 

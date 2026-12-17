@@ -372,7 +372,7 @@ export class Effects {
   shatter(group, force = 6, origin = null) {
     group.updateMatrixWorld(true);
     const list = [];
-    group.traverse((o) => { if (o.isMesh && o.visible && !o.userData.shadowOnly) list.push(o); });
+    group.traverse((o) => { if (o.isMesh && o.visible && !o.userData.shadowOnly && !o.userData.overlay) list.push(o); });
     const c = new THREE.Vector3();
     group.getWorldPosition(c);
     for (const o of list) {

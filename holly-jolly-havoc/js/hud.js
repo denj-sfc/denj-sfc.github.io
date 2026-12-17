@@ -159,6 +159,7 @@ export class Hud {
     // the weapons have proper sights now, so the crosshair gets out of the way when aiming
     this.set('chOp', scoped ? '0' : Math.max(0, 1 - A.ads * 1.8).toFixed(2), (v) => { this.el.crosshair.style.opacity = v; });
     this.set('scope', scoped, (v) => this.el.scope.classList.toggle('hidden', !v));
+    this.set('scopeKind', w.id, (v) => this.el.scope.classList.toggle('gold', v === 'dmr'));
     this.set('cheated', !!g.cheated && !g.mp, (v) => document.getElementById('cheat-tag').classList.toggle('hidden', !v));
     // hitmarker
     if (this.hitT > 0) { this.hitT -= dt; this.el.hitmarker.style.opacity = Math.min(1, this.hitT * 6); }
@@ -312,10 +313,19 @@ export class Hud {
       c.beginPath(); c.arc(r.pos.x * k, r.pos.z * k, 5, 0, Math.PI * 2); c.fill(); c.stroke();
     }
     // enemies
+    const pulse = 0.5 + 0.5 * Math.sin(performance.now() * 0.008);
     for (const e of g.enemies.list) {
       c.fillStyle = e.elite ? '#ffd040' : ENEMY_COLORS[e.key] || '#fff';
       const r = e.T.boss ? 6 : 3;
-      c.beginPath(); c.arc(e.pos.x * k, e.pos.z * k, r, 0, Math.PI * 2); c.fill();
+      let x = e.pos.x * k, z = e.pos.z * k;
+      // the last few of a wave are marked: a pulsing ring, pinned to the rim when off the map
+      if (e.hl) {
+        const dx = x - P.pos.x * k, dz = z - P.pos.z * k, L = Math.hypot(dx, dz), lim = R - 7;
+        if (L > lim) { x = P.pos.x * k + (dx / L) * lim; z = P.pos.z * k + (dz / L) * lim; }
+        c.strokeStyle = `rgba(255, 196, 64, ${0.55 + pulse * 0.45})`; c.lineWidth = 2;
+        c.beginPath(); c.arc(x, z, r + 3 + pulse * 2, 0, Math.PI * 2); c.stroke();
+      }
+      c.beginPath(); c.arc(x, z, r, 0, Math.PI * 2); c.fill();
     }
     c.restore();
     // player arrow (always pointing up)

@@ -132,10 +132,13 @@ export class MapState {
       // chalk-white outline glow behind the gun
       const glow = new THREE.Mesh(new THREE.PlaneGeometry(1.7, 0.6), new THREE.MeshBasicMaterial({ map: TX.glow, color: 0xffe0a0, transparent: true, opacity: 0.35, depthWrite: false, blending: THREE.AdditiveBlending }));
       glow.position.set(0, 0.08, 0.05); g.add(glow);
+      // sized to fill the board whatever its length (a revolver as much as a machine gun)
       const gun = worldGun(wb.id).g;
-      gun.scale.setScalar(1.6);
+      const box = new THREE.Box3().setFromObject(gun), c = box.getCenter(new THREE.Vector3());
+      const s = Math.min(2.4, 1.6 / (box.max.z - box.min.z));
+      gun.scale.setScalar(s);
       gun.rotation.y = -Math.PI / 2;
-      gun.position.set(0.05, 0.02, 0.18);
+      gun.position.set(s * c.z, 0.04 - s * c.y, 0.18);
       g.add(gun);
       const label = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 0.42), new THREE.MeshBasicMaterial({ map: signTexture(WEAPONS[wb.id].name, `${wb.price} · ammo ${this.ammoCost(wb.id, 1, wb.price)}`, { w: 512, h: 144 }), toneMapped: false }));
       label.position.set(0, -0.72, 0.06); g.add(label);

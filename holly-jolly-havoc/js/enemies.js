@@ -377,6 +377,42 @@ export const STATES = ['move', 'attack', 'windup', 'fuse', 'aim', 'charge', 'stu
 const F_ELITE = 1, F_FROZEN = 2, F_SLOW = 4, F_STUN = 8, F_BURN = 16, F_ENRAGED = 32;
 const r2 = (v) => Math.round(v * 100) / 100;
 
+// ---- marking the last few enemies of a wave
+// An x-ray shell drawn only where the world hides the enemy (depth test reversed), brightest at
+// its silhouette. It draws after the world but before the enemies themselves (render order), so
+// an enemy never shows through its own body, only through walls.
+export const XRAY = {
+  t: { value: 0 },
+  mat: null, mark: null,
+};
+function xrayMat() {
+  if (!XRAY.mat) XRAY.mat = new THREE.ShaderMaterial({
+    uniforms: { t: XRAY.t, color: { value: new THREE.Color(0xffb030) } },
+    vertexShader: `varying vec3 vN; varying vec3 vV;
+      void main() { vec4 mv = modelViewMatrix * vec4(position, 1.0); vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz); gl_Position = projectionMatrix * mv; }`,
+    fragmentShader: `uniform float t; uniform vec3 color; varying vec3 vN; varying vec3 vV;
+      void main() { float f = 1.0 - abs(dot(normalize(vN), normalize(vV))); float rim = 0.12 + 0.88 * f * f;
+        gl_FragColor = vec4(color * rim * (0.75 + 0.25 * sin(t * 5.0)), 1.0); }`,
+    blending: THREE.AdditiveBlending, depthFunc: THREE.GreaterDepth, depthWrite: false, transparent: false, fog: false, toneMapped: false,
+  });
+  return XRAY.mat;
+}
+// a gold chevron over the head, the same size on screen at any distance and seen through walls
+function markMat() {
+  if (!XRAY.mark) {
+    const c = document.createElement('canvas'); c.width = c.height = 64;
+    const x = c.getContext('2d');
+    x.translate(32, 32);
+    x.beginPath(); x.moveTo(-20, -16); x.lineTo(20, -16); x.lineTo(0, 16); x.closePath();
+    x.lineJoin = 'round'; x.lineWidth = 7; x.strokeStyle = 'rgba(40, 20, 0, 0.85)'; x.stroke();
+    x.fillStyle = '#ffc840'; x.fill();
+    x.lineWidth = 2.5; x.strokeStyle = '#fff4c0'; x.stroke();
+    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+    XRAY.mark = new THREE.SpriteMaterial({ map: t, sizeAttenuation: false, depthTest: false, depthWrite: false, transparent: true, toneMapped: false, fog: false });
+  }
+  return XRAY.mark;
+}
+
 export class Enemy {
   // puppet: a client-side copy driven by the host's snapshots (no AI, no authority)
   constructor(game, typeKey, pos, { elite = false, hpMul = 1, dmgMul = 1, puppet = false, id = 0 } = {}) {
@@ -539,6 +575,31 @@ export class Enemy {
     this.dispose();
   }
 
+  // the last few enemies of a wave glow through walls and wear a marker
+  setHighlight(on) {
+    if (on === !!this.hl) return;
+    if (on) {
+      const list = [];
+      this.model.traverse((o) => { if (o.isMesh && !o.isInstancedMesh && !o.userData.shadowOnly && !o.userData.overlay && o.geometry.attributes.normal) list.push(o); });
+      this.hl = list.map((o) => {
+        const x = new THREE.Mesh(o.geometry, xrayMat());
+        x.userData.overlay = true; x.renderOrder = 1; x.frustumCulled = o.frustumCulled;
+        o.renderOrder = 2;
+        o.add(x);
+        return x;
+      });
+      const m = new THREE.Sprite(markMat());
+      m.scale.set(0.034, 0.034, 1);
+      m.renderOrder = 12;
+      this.root.add(m);
+      this.hlMark = m;
+    } else {
+      for (const x of this.hl) x.parent?.remove(x);
+      this.hl = null;
+      this.root.remove(this.hlMark); this.hlMark = null;
+    }
+  }
+
   // remove without a death animation (e.g. a mimic that blew itself up)
   vanish() { this.dead = true; this.dispose(); }
 
@@ -622,6 +683,7 @@ export class Enemy {
       if (tint !== null) { e.m.emissive.setHex(tint); e.m.emissiveIntensity = ti; }
       else { e.m.emissive.copy(e.base); e.m.emissiveIntensity = e.bi; }
     }
+    if (this.hlMark) this.hlMark.position.y = T.height * this.scale + (this.elite ? 1.05 : 0.6) + Math.sin(this.age * 5) * 0.06;
     if (this.eliteStar) { this.eliteStar.rotation.y += dt * 3; this.eliteStar.position.y = T.height * this.scale + 0.3 + Math.sin(this.age * 4) * 0.1; }
     if (this.bar) this.bar.quaternion.copy(g.camera.quaternion);
     // cheat: big head mode

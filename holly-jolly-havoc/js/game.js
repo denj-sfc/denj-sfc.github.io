@@ -23,7 +23,7 @@ import { Perks } from './perks.js';
 import { Quest } from './quest.js';
 import { Chronicles } from './chronicles.js';
 import { Gifts, giftWave } from './gifts.js';
-import { TYPES } from './enemies.js';
+import { TYPES, XRAY } from './enemies.js';
 import { audio } from './audio.js';
 
 const $ = (id) => document.getElementById(id);
@@ -35,6 +35,7 @@ class Enemies {
   update(dt) {
     const L = this.list, g = this.game;
     for (const e of L) if (!e.dead) e.update(dt);
+    this.highlight();
     if (g.isClient) { for (let i = L.length - 1; i >= 0; i--) if (L[i].dead) L.splice(i, 1); return; }
     const players = g.targets();
     // soft separation between enemies and from the player
@@ -64,7 +65,20 @@ class Enemies {
     for (let i = L.length - 1; i >= 0; i--) if (L[i].dead) L.splice(i, 1);
   }
   clear() { for (const e of this.list) if (!e.dead) e.dispose(); this.list = []; }
+  // the last few enemies of a wave are marked, so nobody has to hunt the map for them
+  highlight() {
+    const g = this.game, W = g.waves, left = W.remaining;
+    const on = g.state === 'playing' && left > 0 && left <= HIGHLIGHT_LAST;
+    XRAY.t.value = performance.now() / 1000;
+    let n = 0;
+    for (const e of this.list) if (!e.dead) { e.setHighlight(on); n++; }
+    if (on && n && this.hlWave !== W.wave) {
+      this.hlWave = W.wave;
+      g.hud.toast(`${left === 1 ? 'Last enemy' : `Last ${left} enemies`} marked`, '', '#ffc840');
+    }
+  }
 }
+const HIGHLIGHT_LAST = 3;
 
 export class Game {
   constructor(renderer, settings) {
@@ -382,7 +396,7 @@ export class Game {
   // 10 cookies for every hit that doesn't kill (double with the Cookie Jar)
   hitPoints(e) {
     if (this.state !== 'playing' || !e || e.dead) return;
-    const n = 10 * (this.powers.cookies > 0 ? 2 : 1);
+    const n = Math.round(10 * (this.powers.cookies > 0 ? 2 : 1) * (this.perks.has('tally') ? 1.25 : 1));
     this.cookies += n;
     this.score += n;
   }
@@ -400,7 +414,7 @@ export class Game {
     // kill pay: the enemy's value, more for headshots and candy-cane kills; combos add a little
     const base = T.cookies + (head ? 40 : 0) + (weapon === 'melee' ? 70 : 0);
     const comboBonus = 1 + Math.min(this.combo, this.gifts.has('keeper') ? 30 : 20) * 0.02;
-    const cookies = Math.round(base * comboBonus * D.cookies * (elite ? 2 : 1) * (this.powers.cookies > 0 ? 2 : 1));
+    const cookies = Math.round(base * comboBonus * D.cookies * (elite ? 2 : 1) * (this.powers.cookies > 0 ? 2 : 1) * (this.perks.has('tally') ? 1.25 : 1));
     this.cookies += cookies;
     this.score += Math.round(T.score * mul * (head ? 1.5 : 1) * (elite ? 2 : 1));
     this.fx.number(at, `+${cookies} 🍪`, 'cookie');

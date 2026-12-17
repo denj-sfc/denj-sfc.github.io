@@ -203,7 +203,7 @@ export class Session {
         if (ev[1] === 'icicle') { g.fx.tracer(muzzle, b, 0x80e8ff, 0.09, 0.35); g.fx.tracer(muzzle, b, 0xffffff, 0.03, 0.2); }
         else g.fx.tracer(muzzle, b, W.tracer || 0xffffff, 0.03, 0.05);
         g.fx.flash(muzzle, W.flash || 0xffd0a0, 6, 0.05);
-        if (ev[8] !== 0) audio.play(W.sound, { pos: r.pos, vol: 0.7, pitch: 0.95 + Math.random() * 0.1 });
+        if (ev[8] !== 0) audio.play(W.sound, { pos: r.pos, vol: 0.7, pitch: (W.pitch || 1) * (0.95 + Math.random() * 0.1) });
         // leave the same mark on the wall as the shooter sees
         const d = b.clone().sub(a), L = d.length();
         if (L > 0.1) {
